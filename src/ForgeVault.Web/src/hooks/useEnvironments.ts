@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { apiDelete, apiGet, apiPost } from "@/lib/api";
+import { apiDelete, apiGet, apiPost, apiPut } from "@/lib/api";
 import type { EnvironmentKind, EnvironmentResponse } from "@/types/api";
 
 export function useEnvironments(projectId: string | undefined) {
@@ -24,6 +24,18 @@ export function useCreateEnvironment(projectId: string) {
     mutationFn: (payload: { name: EnvironmentKind; slug: string }) =>
       apiPost<EnvironmentResponse>(`/api/v1/projects/${projectId}/environments`, payload),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["projects", projectId, "environments"] }),
+  });
+}
+
+export function useUpdateEnvironment(projectId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, ...payload }: { id: string; name?: EnvironmentKind; slug?: string }) =>
+      apiPut<EnvironmentResponse>(`/api/v1/environments/${id}`, payload),
+    onSuccess: (_data, vars) => {
+      qc.invalidateQueries({ queryKey: ["environments", vars.id] });
+      qc.invalidateQueries({ queryKey: ["projects", projectId, "environments"] });
+    },
   });
 }
 

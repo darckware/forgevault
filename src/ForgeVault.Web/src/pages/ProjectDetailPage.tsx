@@ -3,7 +3,7 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { useNavigate, useParams } from "react-router-dom";
-import { Plus } from "lucide-react";
+import { Pencil, Plus, Trash2 } from "lucide-react";
 import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { Table } from "@/components/ui/Table";
@@ -16,7 +16,7 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
 import { statusTone, environmentKindTone, formatDateTime } from "@/lib/format";
 import { useProject } from "@/hooks/useProjects";
-import { useCreateEnvironment, useEnvironments } from "@/hooks/useEnvironments";
+import { useCreateEnvironment, useDeleteEnvironment, useEnvironments, useUpdateEnvironment } from "@/hooks/useEnvironments";
 import { ApiError } from "@/lib/api";
 import type { EnvironmentResponse } from "@/types/api";
 
@@ -29,8 +29,14 @@ export function ProjectDetailPage() {
   const { data: project, isLoading: projectLoading } = useProject(projectId);
   const { data: environments, isLoading: envsLoading } = useEnvironments(projectId);
   const createEnvironment = useCreateEnvironment(projectId!);
+  const updateEnvironment = useUpdateEnvironment(projectId!);
+  const deleteEnvironment = useDeleteEnvironment(projectId!);
   const [modalOpen, setModalOpen] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
+  const [envToEdit, setEnvToEdit] = useState<EnvironmentResponse | null>(null);
+  const [editError, setEditError] = useState<string | null>(null);
+  const [envToDelete, setEnvToDelete] = useState<EnvironmentResponse | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const navigate = useNavigate();
 
   const {
@@ -40,6 +46,13 @@ export function ProjectDetailPage() {
     formState: { errors },
   } = useForm<FormValues>({ resolver: zodResolver(schema), defaultValues: { name: "Development" } });
 
+  const {
+    register: registerEdit,
+    handleSubmit: handleEditSubmit,
+    reset: resetEdit,
+    formState: { errors: editErrors },
+  } = useForm<FormValues>({ resolver: zodResolver(schema), defaultValues: { name: "Development", slug: "" } });
+
   const onCreate = async (values: FormValues) => {
     setServerError(null);
     try {
@@ -48,6 +61,83 @@ export function ProjectDetailPage() {
       reset();
     } catch (err) {
       setServerError(err instanceof ApiError ? (err.body?.error ?? err.message) : "Failed to create");
+    }
+  };
+
+  const openEditModal = (env: EnvironmentResponse) => {
+    setEditError(null);
+    setEnvToEdit(env);
+    resetEdit({ name: env.name, slug: env.slug });
+  };
+
+  const closeEditModal = () => {
+    if (updateEnvironment.isPending) {
+      return;
+    }
+    setEnvToEdit(null);
+    setEditError(null);
+  };
+
+  const onEdit = async (values: FormValues) => {
+    if (!envToEdit) {
+      return;
+    }
+    setEditError(null);
+    try {
+      await updateEnvironment.mutateAsync({ id: envToEdit.id, ...values });
+      setEnvToEdit(null);
+    } catch (err) {
+      if (err instanceof ApiError) {
+        const code = err.body?.error;
+        if (err.status === 403) {
+          setEditError("You do not have permission to edit this environment.");
+        } else if (code === "environment_name_taken") {
+          setEditError("An environment with this kind already exists in this project.");
+        } else if (code === "environment_slug_taken") {
+          setEditError("An environment with this slug already exists in this project.");
+        } else {
+          setEditError(code ?? err.message);
+        }
+      } else {
+        setEditError("Failed to update environment.");
+      }
+    }
+  };
+
+  const openDeleteModal = (env: EnvironmentResponse) => {
+    setDeleteError(null);
+    setEnvToDelete(env);
+  };
+
+  const closeDeleteModal = () => {
+    if (deleteEnvironment.isPending) {
+      return;
+    }
+    setEnvToDelete(null);
+    setDeleteError(null);
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!envToDelete) {
+      return;
+    }
+    setDeleteError(null);
+    try {
+      await deleteEnvironment.mutateAsync(envToDelete.id);
+      setEnvToDelete(null);
+    } catch (err) {
+      if (err instanceof ApiError) {
+        const code = err.body?.error;
+        if (err.status === 403) {
+          setDeleteError("You do not have permission to delete this environment.");
+        } else if (code === "environment_has_secrets") {
+          setDeleteError("Cannot delete an environment that still has secrets.");
+        } else {
+          setDeleteError(code ?? err.message);
+        }
+      } else {
+        setDeleteError("Failed to delete environment.");
+      }
     }
   };
 
@@ -96,6 +186,36 @@ export function ProjectDetailPage() {
               { key: "name", header: "Kind", render: (e) => <Badge tone={environmentKindTone(e.name)}>{e.name}</Badge> },
               { key: "slug", header: "Slug" },
               { key: "createdAt", header: "Created", render: (e) => formatDateTime(e.createdAt) },
+              {
+                key: "actions",
+                header: "",
+                render: (e) => (
+                  <div className="flex items-center justify-end gap-3">
+                    <button
+                      type="button"
+                      onClick={(ev) => {
+                        ev.stopPropagation();
+                        openEditModal(e);
+                      }}
+                      className="text-slate-500 hover:text-vault-accent"
+                      aria-label={`Edit ${e.slug}`}
+                    >
+                      <Pencil className="h-4 w-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={(ev) => {
+                        ev.stopPropagation();
+                        openDeleteModal(e);
+                      }}
+                      className="text-slate-500 hover:text-vault-danger"
+                      aria-label={`Delete ${e.slug}`}
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  </div>
+                ),
+              },
             ]}
           />
         )}
@@ -114,6 +234,66 @@ export function ProjectDetailPage() {
               Create
             </Button>
           </form>
+        </Modal>
+
+        <Modal open={envToEdit !== null} onClose={closeEditModal} title="Edit Environment">
+          <form onSubmit={handleEditSubmit(onEdit)} className="flex flex-col gap-3">
+            <Select
+              id="edit-env-kind"
+              label="Kind"
+              options={ENVIRONMENT_KINDS.map((k) => ({ value: k, label: k }))}
+              {...registerEdit("name")}
+              error={editErrors.name?.message}
+            />
+            <Input id="edit-env-slug" label="Slug" {...registerEdit("slug")} error={editErrors.slug?.message} />
+            {editError && (
+              <p role="alert" className="text-sm text-vault-danger">
+                {editError}
+              </p>
+            )}
+            <div className="mt-1 flex justify-end gap-2">
+              <Button type="button" variant="secondary" onClick={closeEditModal} disabled={updateEnvironment.isPending}>
+                Cancel
+              </Button>
+              <Button type="submit" isLoading={updateEnvironment.isPending}>
+                Save
+              </Button>
+            </div>
+          </form>
+        </Modal>
+
+        <Modal
+          open={envToDelete !== null}
+          onClose={closeDeleteModal}
+          title="Delete Environment"
+          footer={
+            <>
+              <Button type="button" variant="secondary" onClick={closeDeleteModal} disabled={deleteEnvironment.isPending}>
+                Cancel
+              </Button>
+              <Button type="button" variant="danger" onClick={handleConfirmDelete} isLoading={deleteEnvironment.isPending}>
+                Delete
+              </Button>
+            </>
+          }
+        >
+          {envToDelete && (
+            <div className="flex flex-col gap-3">
+              <p className="text-sm text-slate-300">
+                Are you sure you want to delete environment{" "}
+                <span className="font-semibold text-slate-100">{envToDelete.name}</span>{" "}
+                (<span className="font-mono text-xs text-slate-400">{envToDelete.slug}</span>)?
+              </p>
+              <p className="text-xs text-slate-400">
+                This action cannot be undone. Environments with existing secrets cannot be deleted.
+              </p>
+              {deleteError && (
+                <p role="alert" className="text-sm text-vault-danger">
+                  {deleteError}
+                </p>
+              )}
+            </div>
+          )}
         </Modal>
       </Card>
     </div>
