@@ -12,12 +12,13 @@ vi.mock("react-router-dom", async () => {
 });
 
 const mockDeleteMutateAsync = vi.fn();
+const mockUpdateMutateAsync = vi.fn();
 const mockOrganizations = [
   {
     id: "org-1",
     name: "SEMED",
     slug: "SEMED",
-    status: "Active",
+    status: "Active" as const,
     createdAt: "2026-11-19T23:42:40Z",
     updatedAt: "2026-11-19T23:42:40Z",
   },
@@ -26,6 +27,7 @@ const mockOrganizations = [
 vi.mock("@/hooks/useOrganizations", () => ({
   useOrganizations: () => ({ data: mockOrganizations, isLoading: false }),
   useCreateOrganization: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useUpdateOrganization: () => ({ mutateAsync: mockUpdateMutateAsync, isPending: false }),
   useDeleteOrganization: () => ({ mutateAsync: mockDeleteMutateAsync, isPending: false }),
 }));
 
@@ -88,5 +90,59 @@ describe("OrganizationsPage delete confirmation modal", () => {
       expect(screen.getByText("You do not have permission to delete this organization.")).toBeInTheDocument();
     });
     expect(screen.getByText("Delete Organization")).toBeInTheDocument();
+  });
+});
+
+describe("OrganizationsPage edit modal", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("opens edit modal pre-filled with organization values without navigating", () => {
+    renderPage();
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit SEMED" }));
+
+    expect(mockNavigate).not.toHaveBeenCalled();
+    expect(screen.getByText("Edit Organization")).toBeInTheDocument();
+    expect(screen.getByLabelText("Name")).toHaveValue("SEMED");
+    expect(screen.getByLabelText("Slug")).toHaveValue("SEMED");
+    expect(screen.getByLabelText("Status")).toHaveValue("Active");
+  });
+
+  it("submits updated fields and closes modal on success", async () => {
+    mockUpdateMutateAsync.mockResolvedValueOnce(undefined);
+    renderPage();
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit SEMED" }));
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "SEMED Updated" } });
+    fireEvent.change(screen.getByLabelText("Slug"), { target: { value: "semed-updated" } });
+    fireEvent.change(screen.getByLabelText("Status"), { target: { value: "Suspended" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() => {
+      expect(mockUpdateMutateAsync).toHaveBeenCalledWith({
+        id: "org-1",
+        name: "SEMED Updated",
+        slug: "semed-updated",
+        status: "Suspended",
+      });
+    });
+    await waitFor(() => {
+      expect(screen.queryByText("Edit Organization")).not.toBeInTheDocument();
+    });
+  });
+
+  it("displays permission error inside edit modal when update returns 403", async () => {
+    mockUpdateMutateAsync.mockRejectedValueOnce(new ApiError("HTTP 403", 403));
+    renderPage();
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit SEMED" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() => {
+      expect(screen.getByText("You do not have permission to edit this organization.")).toBeInTheDocument();
+    });
+    expect(screen.getByText("Edit Organization")).toBeInTheDocument();
   });
 });

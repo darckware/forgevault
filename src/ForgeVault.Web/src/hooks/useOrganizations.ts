@@ -26,14 +26,14 @@ export function useCreateOrganization() {
   });
 }
 
-export function useUpdateOrganization(id: string) {
+export function useUpdateOrganization() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (payload: { name?: string; slug?: string; status?: OrganizationStatus }) =>
+    mutationFn: ({ id, ...payload }: { id: string; name?: string; slug?: string; status?: OrganizationStatus }) =>
       apiPut<OrganizationResponse>(`/api/v1/organizations/${id}`, payload),
-    onSuccess: () => {
+    onSuccess: (_data, vars) => {
       qc.invalidateQueries({ queryKey: ["organizations"] });
-      qc.invalidateQueries({ queryKey: ["organizations", id] });
+      qc.invalidateQueries({ queryKey: ["organizations", vars.id] });
     },
   });
 }
