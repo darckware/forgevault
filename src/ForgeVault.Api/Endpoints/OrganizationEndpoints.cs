@@ -28,6 +28,8 @@ public static class OrganizationEndpoints
             }
 
             var now = DateTimeOffset.UtcNow;
+            var creatorId = user.GetUserId();
+            var actorType = user.GetActorType();
             var organization = new Organization
             {
                 Id = Guid.NewGuid(),
@@ -40,7 +42,33 @@ public static class OrganizationEndpoints
 
             db.Organizations.Add(organization);
             db.AuditLogs.Add(AuditLogFactory.Create(
-                user.GetUserId(), user.GetActorType(), "ORGANIZATION_CREATE", "organization", organization.Id, http.TraceIdentifier));
+                creatorId, actorType, "ORGANIZATION_CREATE", "organization", organization.Id, http.TraceIdentifier));
+
+            // Grant Owner on the new organization only when the caller already holds Owner/Admin
+            // at Organization scope — prevents unprivileged identities or Project/Environment-scoped
+            // admins from creating a throwaway org to acquire org-level Role.Owner.
+            var hasOrgAdmin = await db.RoleAssignments.AnyAsync(
+                r => r.IdentityId == creatorId
+                    && r.RevokedAt == null
+                    && r.ScopeType == RoleScopeType.Organization
+                    && (r.Role == Role.Owner || r.Role == Role.Admin),
+                ct);
+            if (hasOrgAdmin)
+            {
+                var ownerAssignment = new RoleAssignment
+                {
+                    Id = Guid.NewGuid(),
+                    IdentityId = creatorId,
+                    Role = Role.Owner,
+                    ScopeType = RoleScopeType.Organization,
+                    ScopeId = organization.Id,
+                    CreatedAt = now,
+                };
+                db.RoleAssignments.Add(ownerAssignment);
+                db.AuditLogs.Add(AuditLogFactory.Create(
+                    creatorId, actorType, "ACCESS_GRANTED", "role_assignment", ownerAssignment.Id, http.TraceIdentifier));
+            }
+
             await db.SaveChangesAsync(ct);
 
             return Results.Created($"/api/v1/organizations/{organization.Id}", ToResponse(organization));
@@ -112,8 +140,24 @@ public static class OrganizationEndpoints
                 return Results.Conflict(new ErrorResponse("organization_has_projects"));
             }
 
+            var now = DateTimeOffset.UtcNow;
+            var actorId = user.GetUserId();
+            var actorType = user.GetActorType();
+
+            // Revoke all active role assignments scoped to this organization so deleted
+            // orgs never leave dangling Role.Owner/Admin rows satisfying HasPermissionAnywhereAsync.
+            var activeAssignments = await db.RoleAssignments
+                .Where(r => r.ScopeType == RoleScopeType.Organization && r.ScopeId == id && r.RevokedAt == null)
+                .ToListAsync(ct);
+            foreach (var assignment in activeAssignments)
+            {
+                assignment.RevokedAt = now;
+                db.AuditLogs.Add(AuditLogFactory.Create(
+                    actorId, actorType, "ACCESS_REVOKED", "role_assignment", assignment.Id, http.TraceIdentifier));
+            }
+
             db.Organizations.Remove(organization);
-            db.AuditLogs.Add(AuditLogFactory.Create(user.GetUserId(), user.GetActorType(), "ORGANIZATION_DELETE", "organization", id, http.TraceIdentifier));
+            db.AuditLogs.Add(AuditLogFactory.Create(actorId, actorType, "ORGANIZATION_DELETE", "organization", id, http.TraceIdentifier));
             await db.SaveChangesAsync(ct);
 
             return Results.NoContent();

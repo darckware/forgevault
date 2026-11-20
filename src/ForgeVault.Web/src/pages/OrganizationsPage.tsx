@@ -27,6 +27,8 @@ export function OrganizationsPage() {
   const deleteOrg = useDeleteOrganization();
   const [modalOpen, setModalOpen] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
+  const [orgToDelete, setOrgToDelete] = useState<OrganizationResponse | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const navigate = useNavigate();
 
   const {
@@ -47,11 +49,40 @@ export function OrganizationsPage() {
     }
   };
 
-  const handleDelete = async (id: string) => {
+  const openDeleteModal = (org: OrganizationResponse) => {
+    setDeleteError(null);
+    setOrgToDelete(org);
+  };
+
+  const closeDeleteModal = () => {
+    if (deleteOrg.isPending) {
+      return;
+    }
+    setOrgToDelete(null);
+    setDeleteError(null);
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!orgToDelete) {
+      return;
+    }
+    setDeleteError(null);
     try {
-      await deleteOrg.mutateAsync(id);
+      await deleteOrg.mutateAsync(orgToDelete.id);
+      setOrgToDelete(null);
     } catch (err) {
-      alert(err instanceof ApiError ? (err.body?.error ?? err.message) : "Failed to delete");
+      if (err instanceof ApiError) {
+        const code = err.body?.error;
+        if (err.status === 403) {
+          setDeleteError("You do not have permission to delete this organization.");
+        } else if (code === "organization_has_projects") {
+          setDeleteError("Cannot delete an organization that still has projects.");
+        } else {
+          setDeleteError(code ?? err.message);
+        }
+      } else {
+        setDeleteError("Failed to delete organization.");
+      }
     }
   };
 
@@ -84,14 +115,13 @@ export function OrganizationsPage() {
               header: "",
               render: (o) => (
                 <button
+                  type="button"
                   onClick={(e) => {
                     e.stopPropagation();
-                    if (confirm(`Delete organization "${o.name}"?`)) {
-                      handleDelete(o.id);
-                    }
+                    openDeleteModal(o);
                   }}
                   className="text-slate-500 hover:text-vault-danger"
-                  aria-label="Delete"
+                  aria-label={`Delete ${o.name}`}
                 >
                   <Trash2 className="h-4 w-4" />
                 </button>
@@ -110,6 +140,40 @@ export function OrganizationsPage() {
             Create
           </Button>
         </form>
+      </Modal>
+
+      <Modal
+        open={orgToDelete !== null}
+        onClose={closeDeleteModal}
+        title="Delete Organization"
+        footer={
+          <>
+            <Button type="button" variant="secondary" onClick={closeDeleteModal} disabled={deleteOrg.isPending}>
+              Cancel
+            </Button>
+            <Button type="button" variant="danger" onClick={handleConfirmDelete} isLoading={deleteOrg.isPending}>
+              Delete
+            </Button>
+          </>
+        }
+      >
+        {orgToDelete && (
+          <div className="flex flex-col gap-3">
+            <p className="text-sm text-slate-300">
+              Are you sure you want to delete organization{" "}
+              <span className="font-semibold text-slate-100">{orgToDelete.name}</span>{" "}
+              (<span className="font-mono text-xs text-slate-400">{orgToDelete.slug}</span>)?
+            </p>
+            <p className="text-xs text-slate-400">
+              This action cannot be undone. Organizations with existing projects cannot be deleted.
+            </p>
+            {deleteError && (
+              <p role="alert" className="text-sm text-vault-danger">
+                {deleteError}
+              </p>
+            )}
+          </div>
+        )}
       </Modal>
     </Card>
   );
