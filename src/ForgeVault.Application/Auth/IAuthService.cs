@@ -9,12 +9,21 @@ public interface IAuthService
     // Username (M15) is optional, so email always works even for accounts with none set.
     Task<AuthOutcome> LoginAsync(string emailOrUsername, string password, string? mfaCode, CancellationToken ct);
 
+    // Completes step 2 of MFA login using the short-lived signed challenge token issued by
+    // step 1 after password + reCAPTCHA passed — prevents bypassing reCAPTCHA with an arbitrary
+    // mfaCode and avoids holding the plaintext password in frontend state during MFA entry.
+    Task<AuthOutcome> CompleteMfaLoginAsync(string mfaChallengeToken, string mfaCode, CancellationToken ct);
+
     Task<AuthOutcome> RefreshAsync(string refreshToken, CancellationToken ct);
+
+    // Revokes the presented refresh token server-side (idempotent).
+    Task LogoutAsync(string refreshToken, CancellationToken ct);
 
     // Generates and stores (envelope-encrypted) a new TOTP secret. Does NOT enable MFA by
     // itself — enrollment only takes effect after VerifyMfaAsync succeeds
     // (docs/modules/02_IDENTITY_AND_AUTHENTICATION.md §5 UC-05).
-    Task<MfaEnrollment> EnrollMfaAsync(Guid userId, CancellationToken ct);
+    // Returns null if MFA is already enabled on the account (prevents silent TOTP takeover).
+    Task<MfaEnrollment?> EnrollMfaAsync(Guid userId, CancellationToken ct);
 
     // Confirms enrollment with a real code from the authenticator app; on success flips
     // MfaEnabled to true. Returns false (not an exception) on an invalid code — an
@@ -44,6 +53,10 @@ public sealed record AuthSuccess(string AccessToken, string RefreshToken, DateTi
 // "refresh_token_reused"), never a message that could leak which part of the
 // credential pair was wrong (docs/ForgeVault.md §21 spirit applied to auth failures).
 public sealed record AuthFailure(string Reason) : AuthOutcome;
+
+// Returned when credentials passed step 1 for an MFA-enabled account and no TOTP code was
+// supplied yet. MfaChallengeToken is a short-lived signed token bound to that userId.
+public sealed record AuthMfaRequired(string MfaChallengeToken) : AuthOutcome;
 
 // The base32 secret and otpauth:// URI are returned to the caller exactly once, at
 // enrollment time — the one legitimate moment a TOTP secret is shown in plaintext, the

@@ -29,7 +29,7 @@ import { Spinner } from "@/components/ui/Spinner";
 import { ApiError } from "@/lib/api";
 import type { MeResponse } from "@/types/api";
 
-const MAX_AVATAR_BYTES = 2_000_000;
+const MAX_AVATAR_BYTES = 350_000;
 
 const THEME_OPTIONS = [
   { value: "light" as const, label: "Claro", icon: Sun },
@@ -109,10 +109,16 @@ function AccountModal({ onClose }: { onClose: () => void }) {
     }
   };
 
+  const ALLOWED_AVATAR_TYPES = new Set(["image/png", "image/jpeg", "image/webp"]);
+
   const handleAvatarPick = (file: File) => {
     setProfileError(null);
+    if (!ALLOWED_AVATAR_TYPES.has(file.type)) {
+      setProfileError("Use uma imagem PNG, JPEG ou WebP.");
+      return;
+    }
     if (file.size > MAX_AVATAR_BYTES) {
-      setProfileError("Image too large (max ~1.5MB).");
+      setProfileError("Imagem muito grande (máximo ~350KB).");
       return;
     }
 
@@ -150,7 +156,7 @@ function AccountModal({ onClose }: { onClose: () => void }) {
             <input
               ref={fileInputRef}
               type="file"
-              accept="image/*"
+              accept="image/png,image/jpeg,image/webp"
               className="hidden"
               onChange={(e) => {
                 const file = e.target.files?.[0];

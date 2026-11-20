@@ -62,6 +62,7 @@ public static class ProjectEndpoints
             ForgeVaultDbContext db,
             IPermissionChecker permissions,
             ClaimsPrincipal user,
+            HttpContext http,
             CancellationToken ct) =>
         {
             var project = await db.Projects.FindAsync([id], ct);
@@ -97,6 +98,8 @@ public static class ProjectEndpoints
             }
 
             project.UpdatedAt = DateTimeOffset.UtcNow;
+            db.AuditLogs.Add(AuditLogFactory.Create(
+                user.GetUserId(), user.GetActorType(), "PROJECT_UPDATE", "project", id, http.TraceIdentifier));
             await db.SaveChangesAsync(ct);
 
             return Results.Ok(ToResponse(project));
@@ -107,6 +110,7 @@ public static class ProjectEndpoints
             ForgeVaultDbContext db,
             IPermissionChecker permissions,
             ClaimsPrincipal user,
+            HttpContext http,
             CancellationToken ct) =>
         {
             var project = await db.Projects.FindAsync([id], ct);
@@ -126,7 +130,23 @@ public static class ProjectEndpoints
                 return Results.Conflict(new ErrorResponse("project_has_environments"));
             }
 
+            var now = DateTimeOffset.UtcNow;
+            var actorId = user.GetUserId();
+            var actorType = user.GetActorType();
+
+            var activeAssignments = await db.RoleAssignments
+                .Where(r => r.ScopeType == RoleScopeType.Project && r.ScopeId == id && r.RevokedAt == null)
+                .ToListAsync(ct);
+            foreach (var assignment in activeAssignments)
+            {
+                assignment.RevokedAt = now;
+                db.AuditLogs.Add(AuditLogFactory.Create(
+                    actorId, actorType, "ACCESS_REVOKED", "role_assignment", assignment.Id, http.TraceIdentifier));
+            }
+
             db.Projects.Remove(project);
+            db.AuditLogs.Add(AuditLogFactory.Create(
+                actorId, actorType, "PROJECT_DELETE", "project", id, http.TraceIdentifier));
             await db.SaveChangesAsync(ct);
 
             return Results.NoContent();

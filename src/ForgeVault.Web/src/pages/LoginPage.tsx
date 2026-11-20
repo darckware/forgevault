@@ -175,17 +175,15 @@ const PILLARS = [
 export function LoginPage() {
   const navigate = useNavigate();
   const location = useLocation();
-  const from = (location.state as { from?: { pathname: string } } | null)?.from?.pathname ?? "/overview";
+  const rawFrom = (location.state as { from?: { pathname: string } } | null)?.from?.pathname;
+  const from = typeof rawFrom === "string" && rawFrom.startsWith("/") && !rawFrom.startsWith("//") ? rawFrom : "/overview";
 
   // "credentials" -> "mfa" is a real step change, not a field that appears in place — same
   // shape as Google's own sign-in flow (email/password, then a separate verification-code
-  // screen), and it sidesteps a real bug the single-form version had: reCAPTCHA tokens are
-  // single-use, so the reset the catch block does after the first (mfa_required) attempt
-  // left the "resubmit with a code" click silently doing nothing until the checkbox was
-  // solved again — easy to read as "the MFA code isn't working" when the real blocker was
-  // an already-spent captcha token.
+  // screen). Step 1 returns a short-lived signed mfaChallengeToken so step 2 neither
+  // holds the plaintext password in React state nor bypasses reCAPTCHA with an arbitrary code.
   const [step, setStep] = useState<"credentials" | "mfa">("credentials");
-  const [pendingCredentials, setPendingCredentials] = useState<CredentialsValues | null>(null);
+  const [mfaChallengeToken, setMfaChallengeToken] = useState<string | null>(null);
   const [otp, setOtp] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMeChecked] = useState(getRememberMe);
@@ -197,27 +195,52 @@ export function LoginPage() {
   const {
     register,
     handleSubmit,
+    reset,
     formState: { errors },
   } = useForm<CredentialsValues>({ resolver: zodResolver(credentialsSchema) });
 
-  const attemptLogin = async (credentials: CredentialsValues, mfaCode?: string) => {
+  const attemptCredentialsLogin = async (credentials: CredentialsValues) => {
     setServerError(null);
     try {
       // Set before the login mutation so setSession's persisted write already lands in the
       // right storage — no second write or page reload needed for the choice to take effect.
       setRememberMe(rememberMe);
-      await login.mutateAsync({ ...credentials, mfaCode, recaptchaToken });
+      await login.mutateAsync({ ...credentials, recaptchaToken });
       navigate(from, { replace: true });
     } catch (err) {
       recaptchaRef.current?.reset();
       setRecaptchaToken(null);
       if (err instanceof ApiError) {
         const code = err.body?.error;
-        if (code === "mfa_required") {
-          setPendingCredentials(credentials);
+        const challenge = typeof err.body?.mfaChallengeToken === "string" ? err.body.mfaChallengeToken : null;
+        if (code === "mfa_required" && challenge) {
+          reset();
+          setMfaChallengeToken(challenge);
           setStep("mfa");
           setOtp("");
           setServerError(null);
+        } else {
+          setServerError(code ?? "Login failed");
+        }
+      }
+    }
+  };
+
+  const attemptMfaLogin = async (challengeToken: string, mfaCode: string) => {
+    setServerError(null);
+    try {
+      setRememberMe(rememberMe);
+      await login.mutateAsync({ mfaChallengeToken: challengeToken, mfaCode });
+      setMfaChallengeToken(null);
+      navigate(from, { replace: true });
+    } catch (err) {
+      if (err instanceof ApiError) {
+        const code = err.body?.error;
+        if (code === "invalid_mfa_challenge") {
+          setStep("credentials");
+          setMfaChallengeToken(null);
+          setOtp("");
+          setServerError("Sessão de verificação expirada. Entre novamente.");
         } else {
           setServerError(code ?? "Login failed");
         }
@@ -229,21 +252,19 @@ export function LoginPage() {
     if (RECAPTCHA_SITE_KEY && !recaptchaToken) {
       return;
     }
-    void attemptLogin(values);
+    void attemptCredentialsLogin(values);
   };
 
   const onSubmitMfa = () => {
-    // No reCAPTCHA gate here on purpose — the backend only checks it on the first,
-    // credentials-only request (AuthEndpoints.cs), not on this completion step.
-    if (!pendingCredentials || otp.length !== OTP_LENGTH) {
+    if (!mfaChallengeToken || otp.length !== OTP_LENGTH) {
       return;
     }
-    void attemptLogin(pendingCredentials, otp);
+    void attemptMfaLogin(mfaChallengeToken, otp);
   };
 
   const backToCredentials = () => {
     setStep("credentials");
-    setPendingCredentials(null);
+    setMfaChallengeToken(null);
     setOtp("");
     setServerError(null);
     setRecaptchaToken(null);

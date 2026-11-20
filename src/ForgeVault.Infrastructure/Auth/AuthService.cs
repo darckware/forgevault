@@ -54,8 +54,8 @@ public sealed class AuthService(
         {
             if (string.IsNullOrWhiteSpace(mfaCode))
             {
-                logger.LogInformation("Login rejected: account requires MFA but no code was presented.");
-                return new AuthFailure("mfa_required");
+                logger.LogInformation("Login step 1 passed: issuing short-lived MFA challenge token.");
+                return new AuthMfaRequired(CreateMfaChallengeToken(user, DateTimeOffset.UtcNow, jwtOptions.Value));
             }
 
             var payload = MfaSecretCodec.TryGetPayload(user);
@@ -79,6 +79,50 @@ public sealed class AuthService(
         }
 
         return await IssueTokensAsync(user, familyId: Guid.NewGuid(), mfaVerified: user.MfaEnabled, ct);
+    }
+
+    public async Task<AuthOutcome> CompleteMfaLoginAsync(string mfaChallengeToken, string mfaCode, CancellationToken ct)
+    {
+        var userId = ValidateMfaChallengeToken(mfaChallengeToken, jwtOptions.Value);
+        if (userId is null)
+        {
+            logger.LogInformation("MFA login rejected: challenge token invalid or expired.");
+            return new AuthFailure("invalid_mfa_challenge");
+        }
+
+        if (string.IsNullOrWhiteSpace(mfaCode))
+        {
+            return new AuthFailure("invalid_mfa_code");
+        }
+
+        var user = await db.Users.SingleOrDefaultAsync(u => u.Id == userId.Value, ct);
+        if (user is null)
+        {
+            return new AuthFailure("invalid_credentials");
+        }
+
+        if (!user.IsActive)
+        {
+            return new AuthFailure("account_disabled");
+        }
+
+        var payload = MfaSecretCodec.TryGetPayload(user);
+        if (!user.MfaEnabled || payload is null)
+        {
+            return new AuthFailure("mfa_required");
+        }
+
+        var secret = await crypto.DecryptAsync(payload, ct);
+        var codeIsValid = totp.ValidateCode(secret, mfaCode, DateTimeOffset.UtcNow);
+        CryptographicOperations.ZeroMemory(secret);
+
+        if (!codeIsValid)
+        {
+            logger.LogInformation("MFA login rejected: invalid MFA code.");
+            return new AuthFailure("invalid_mfa_code");
+        }
+
+        return await IssueTokensAsync(user, familyId: Guid.NewGuid(), mfaVerified: true, ct);
     }
 
     public async Task<AuthOutcome> RefreshAsync(string refreshToken, CancellationToken ct)
@@ -116,16 +160,46 @@ public sealed class AuthService(
             return new AuthFailure("refresh_token_expired");
         }
 
-        existing.RevokedAt = DateTimeOffset.UtcNow;
+        // Atomic single-use rotation: if a concurrent request already revoked this row,
+        // treat as reuse and revoke the entire family.
+        var now = DateTimeOffset.UtcNow;
+        var updated = await db.RefreshTokens
+            .Where(t => t.Id == existing.Id && t.RevokedAt == null)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(t => t.RevokedAt, now), ct);
+        if (updated == 0)
+        {
+            await RevokeFamilyAsync(existing.FamilyId, ct);
+            logger.LogWarning("Concurrent refresh token reuse detected for a token family; the family was revoked.");
+            return new AuthFailure("refresh_token_reused");
+        }
 
         // Carries the original login's MFA-verified status forward — a caller who proved
         // possession of their authenticator once isn't asked again every 15 minutes.
         return await IssueTokensAsync(existing.User!, existing.FamilyId, existing.MfaVerified, ct);
     }
 
-    public async Task<MfaEnrollment> EnrollMfaAsync(Guid userId, CancellationToken ct)
+    public async Task LogoutAsync(string refreshToken, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(refreshToken))
+        {
+            return;
+        }
+
+        var tokenHash = HashToken(refreshToken);
+        var now = DateTimeOffset.UtcNow;
+        await db.RefreshTokens
+            .Where(t => t.TokenHash == tokenHash && t.RevokedAt == null)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(t => t.RevokedAt, now), ct);
+    }
+
+    public async Task<MfaEnrollment?> EnrollMfaAsync(Guid userId, CancellationToken ct)
     {
         var user = await db.Users.SingleAsync(u => u.Id == userId, ct);
+        if (user.MfaEnabled)
+        {
+            logger.LogWarning("MFA enroll rejected: MFA is already enabled on this account.");
+            return null;
+        }
 
         var secret = totp.GenerateSecret();
         var payload = await crypto.EncryptAsync(secret, ct);
@@ -272,6 +346,79 @@ public sealed class AuthService(
             signingCredentials: credentials);
 
         return new JwtSecurityTokenHandler().WriteToken(token);
+    }
+
+    private const string MfaChallengePurpose = "mfa_challenge";
+    private const string MfaChallengeAudienceSuffix = ":mfa-challenge";
+
+    private static string CreateMfaChallengeToken(User user, DateTimeOffset issuedAt, JwtOptions options)
+    {
+        var key = new SymmetricSecurityKey(Convert.FromBase64String(options.SigningKey));
+        var credentials = new SigningCredentials(key, SecurityAlgorithms.HmacSha256);
+
+        Claim[] claims =
+        [
+            new(JwtRegisteredClaimNames.Sub, user.Id.ToString()),
+            new(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString()),
+            new("purpose", MfaChallengePurpose),
+        ];
+
+        var token = new JwtSecurityToken(
+            issuer: options.Issuer,
+            audience: options.Audience + MfaChallengeAudienceSuffix,
+            claims: claims,
+            notBefore: issuedAt.UtcDateTime,
+            expires: issuedAt.AddMinutes(5).UtcDateTime,
+            signingCredentials: credentials);
+
+        return new JwtSecurityTokenHandler().WriteToken(token);
+    }
+
+    private static Guid? ValidateMfaChallengeToken(string rawToken, JwtOptions options)
+    {
+        if (string.IsNullOrWhiteSpace(rawToken))
+        {
+            return null;
+        }
+
+        var handler = new JwtSecurityTokenHandler { MapInboundClaims = false };
+        var parameters = new TokenValidationParameters
+        {
+            ValidateIssuer = true,
+            ValidIssuer = options.Issuer,
+            ValidateAudience = true,
+            ValidAudience = options.Audience + MfaChallengeAudienceSuffix,
+            ValidateIssuerSigningKey = true,
+            IssuerSigningKey = new SymmetricSecurityKey(Convert.FromBase64String(options.SigningKey)),
+            ValidateLifetime = true,
+            ClockSkew = TimeSpan.FromSeconds(15),
+        };
+
+        try
+        {
+            var principal = handler.ValidateToken(rawToken, parameters, out var validatedToken);
+            if (validatedToken is not JwtSecurityToken jwt
+                || !string.Equals(jwt.Header.Alg, SecurityAlgorithms.HmacSha256, StringComparison.Ordinal))
+            {
+                return null;
+            }
+
+            if (principal.FindFirst("purpose")?.Value != MfaChallengePurpose)
+            {
+                return null;
+            }
+
+            var sub = principal.FindFirst(JwtRegisteredClaimNames.Sub)?.Value;
+            return Guid.TryParse(sub, out var userId) ? userId : null;
+        }
+        catch (SecurityTokenException)
+        {
+            return null;
+        }
+        catch (ArgumentException)
+        {
+            return null;
+        }
     }
 
     // Base64url, matching common bearer/refresh-token conventions (no padding, URL-safe).

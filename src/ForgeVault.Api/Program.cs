@@ -13,9 +13,12 @@ using ForgeVault.Infrastructure.Security;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using System.Text.Json.Serialization;
+using System.Threading.RateLimiting;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -142,6 +145,42 @@ builder.Services.AddMcpServer()
     .WithHttpTransport(options => options.Stateless = true)
     .WithTools<VaultTools>();
 
+// Per-IP fixed-window rate limiter on auth endpoints (enabled in Production, disabled in
+// appsettings.Development.json so local dev and automated tests are unaffected).
+var rateLimitingEnabled = builder.Configuration.GetValue("RateLimiting:Enabled", true);
+var authPermitLimit = builder.Configuration.GetValue("RateLimiting:AuthPermitLimit", 15);
+var authWindowSeconds = builder.Configuration.GetValue("RateLimiting:AuthWindowSeconds", 60);
+
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.AddPolicy("auth", httpContext =>
+    {
+        if (!rateLimitingEnabled)
+        {
+            return RateLimitPartition.GetNoLimiter("disabled");
+        }
+
+        var clientIp = httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+        return RateLimitPartition.GetFixedWindowLimiter(clientIp, _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = authPermitLimit,
+            Window = TimeSpan.FromSeconds(authWindowSeconds),
+            QueueLimit = 0,
+        });
+    });
+});
+
+builder.Services.Configure<ForwardedHeadersOptions>(options =>
+{
+    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    // API is bound only to 127.0.0.1:8080 and the private Docker Compose bridge network
+    // behind nginx; clear default loopback-only proxy filters so X-Forwarded-For from nginx
+    // is honored for per-client IP rate limiting.
+    options.KnownIPNetworks.Clear();
+    options.KnownProxies.Clear();
+});
+
 var app = builder.Build();
 
 // Fail fast if the Master Key is missing/misconfigured — same philosophy as JwtOptions'
@@ -157,12 +196,27 @@ if (args.Length > 0 && args[0] == HostBootstrap.Command)
 }
 
 // Configure the HTTP request pipeline.
+app.UseForwardedHeaders();
+
 if (app.Environment.IsDevelopment())
 {
     app.MapOpenApi();
 }
+else
+{
+    app.UseExceptionHandler(errorApp =>
+    {
+        errorApp.Run(async context =>
+        {
+            context.Response.StatusCode = StatusCodes.Status500InternalServerError;
+            context.Response.ContentType = "application/json";
+            await context.Response.WriteAsJsonAsync(new ErrorResponse("internal_server_error"));
+        });
+    });
+}
 
 app.UseHttpsRedirection();
+app.UseRateLimiter();
 
 app.UseAuthentication();
 app.UseAuthorization();
@@ -238,7 +292,7 @@ app.MapGet("/api/v1/system/version", async (ForgeVaultDbContext db) =>
         latestMigrationBundled = db.Database.GetMigrations().LastOrDefault(),
         githubRepoUrl = "https://github.com/marcelodarckferreira/forgevault",
     });
-});
+}).RequireAuthorization();
 
 app.Run();
 

@@ -3,15 +3,19 @@ using System.Net.Http.Json;
 
 namespace ForgeVault.Security.Tests;
 
-// M16 — GET /api/v1/system/version is unauthenticated by design (same convention as
-// /health/live and /health/ready, and as ForgeHub's own equivalent route): build identity,
-// never secret data, so no reason to gate it.
+// M16 (hardened): GET /api/v1/system/version exposes Postgres banner, migration name, and
+// git SHA, so it requires authentication (called only inside AboutModal after login).
 public sealed class SystemVersionEndpointTests(LoggingWebApplicationFactory factory) : IClassFixture<LoggingWebApplicationFactory>
 {
     [Fact]
-    public async Task ReturnsBuildIdentity_WithoutAuthentication()
+    public async Task ReturnsBuildIdentity_RequiresAuthentication()
     {
-        var client = factory.CreateClient();
+        var anonymous = factory.CreateClient();
+        var unauthResponse = await anonymous.GetAsync("/api/v1/system/version");
+        Assert.Equal(HttpStatusCode.Unauthorized, unauthResponse.StatusCode);
+
+        var helper = new ServiceAccountDeleteTests(factory);
+        var (client, _) = await helper.CreateAuthenticatedClientAsync();
 
         var response = await client.GetAsync("/api/v1/system/version");
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);

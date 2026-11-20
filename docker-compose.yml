@@ -56,9 +56,11 @@ services:
     ports:
       - "127.0.0.1:8080:8080"
     environment:
-      ASPNETCORE_ENVIRONMENT: Development
+      ASPNETCORE_ENVIRONMENT: Production
       ConnectionStrings__ForgeVault: "Host=postgres;Port=5432;Database=forgevault;Username=forgevault;Password=forgevault_dev_only"
       ConnectionStrings__Redis: "redis:6379"
+      # Required in Production: generate with `openssl rand -base64 48` and place in .env.
+      Jwt__SigningKey: ${JWT_SIGNING_KEY:?JWT_SIGNING_KEY must be set in .env}
       # Empty = feature off (fail-open) — same convention as ForgeHub/Darckware. Set
       # RECAPTCHA_SECRET_KEY in a .env file at the repo root once a key pair is provisioned.
       Recaptcha__SecretKey: ${RECAPTCHA_SECRET_KEY:-}

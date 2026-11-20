@@ -192,6 +192,24 @@ public static class UserEndpoints
                 db.AuditLogs.Add(AuditLogFactory.Create(callerId, user.GetActorType(), "ACCESS_REVOKED", "role_assignment", assignment.Id, http.TraceIdentifier));
             }
 
+            var activeGrants = await db.SecretAccessGrants
+                .Where(g => g.IdentityId == id && g.RevokedAt == null)
+                .ToListAsync(ct);
+            foreach (var grant in activeGrants)
+            {
+                grant.RevokedAt = now;
+                db.AuditLogs.Add(AuditLogFactory.Create(callerId, user.GetActorType(), "SECRET_ACCESS_REVOKED", "secret_access_grant", grant.Id, http.TraceIdentifier));
+            }
+
+            var mcpAssignments = await db.McpServerAssignments
+                .Where(a => a.IdentityId == id && a.RevokedAt == null)
+                .ToListAsync(ct);
+            foreach (var mcpAssignment in mcpAssignments)
+            {
+                mcpAssignment.RevokedAt = now;
+                db.AuditLogs.Add(AuditLogFactory.Create(callerId, user.GetActorType(), "MCP_SERVER_ASSIGNMENT_REVOKED", "mcp_server_assignment", mcpAssignment.Id, http.TraceIdentifier));
+            }
+
             db.Users.Remove(target);
             db.AuditLogs.Add(AuditLogFactory.Create(callerId, user.GetActorType(), "USER_DELETED", "user", target.Id, http.TraceIdentifier));
             await db.SaveChangesAsync(ct);

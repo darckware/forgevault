@@ -14,27 +14,35 @@ public static class AuthEndpoints
 
         group.MapPost("/login", async (LoginRequest request, IAuthService authService, IRecaptchaVerifier recaptcha, CancellationToken ct) =>
         {
-            // reCAPTCHA only gates the first factor (email+password) — a request that
-            // already carries an MfaCode is the LoginPage's second step, completing an
-            // attempt that already passed the check once. Requiring a second, freshly-solved
-            // token here (Google's tokens are single-use) was pure friction with no real
-            // bot-mitigation benefit: a script that already knows valid credentials plus a
-            // live TOTP code isn't the case reCAPTCHA is protecting against.
-            var isMfaCompletionStep = !string.IsNullOrWhiteSpace(request.MfaCode);
-            if (!isMfaCompletionStep && !await recaptcha.VerifyAsync(request.RecaptchaToken, ct))
+            // Step 2 of MFA login uses the short-lived signed MfaChallengeToken issued only after
+            // step 1 passed password + reCAPTCHA — arbitrary mfaCode values can no longer bypass reCAPTCHA.
+            if (!string.IsNullOrWhiteSpace(request.MfaChallengeToken))
+            {
+                var mfaOutcome = await authService.CompleteMfaLoginAsync(
+                    request.MfaChallengeToken, request.MfaCode ?? string.Empty, ct);
+                return ToHttpResult(mfaOutcome);
+            }
+
+            if (!await recaptcha.VerifyAsync(request.RecaptchaToken, ct))
             {
                 return Results.Json(new ErrorResponse("recaptcha_failed"), statusCode: StatusCodes.Status401Unauthorized);
             }
 
-            var outcome = await authService.LoginAsync(request.Email, request.Password, request.MfaCode, ct);
+            var outcome = await authService.LoginAsync(request.Email ?? string.Empty, request.Password ?? string.Empty, request.MfaCode, ct);
             return ToHttpResult(outcome);
-        });
+        }).RequireRateLimiting("auth");
 
         group.MapPost("/refresh", async (RefreshRequest request, IAuthService authService, CancellationToken ct) =>
         {
             var outcome = await authService.RefreshAsync(request.RefreshToken, ct);
             return ToHttpResult(outcome);
-        });
+        }).RequireRateLimiting("auth");
+
+        group.MapPost("/logout", async (LogoutRequest request, IAuthService authService, CancellationToken ct) =>
+        {
+            await authService.LogoutAsync(request.RefreshToken, ct);
+            return Results.NoContent();
+        }).RequireRateLimiting("auth");
 
         // M15: now backed by a DB read instead of pure JWT claims — Username/FirstName/
         // LastName/AvatarDataUrl/IsAdmin don't exist on the token (an avatar data URL in
@@ -55,14 +63,19 @@ public static class AuthEndpoints
         {
             if (request.AvatarDataUrl is { Length: > 0 } avatar)
             {
-                if (avatar.Length > 2_000_000)
+                if (avatar.Length > 512_000)
                 {
                     return Results.Json(new ErrorResponse("avatar_too_large"), statusCode: StatusCodes.Status400BadRequest);
                 }
 
-                if (!avatar.StartsWith("data:image/", StringComparison.Ordinal))
+                // Raster allowlist only — explicitly excludes data:image/svg+xml (stored XSS vector).
+                var isAllowedRaster =
+                    avatar.StartsWith("data:image/png;base64,", StringComparison.Ordinal) ||
+                    avatar.StartsWith("data:image/jpeg;base64,", StringComparison.Ordinal) ||
+                    avatar.StartsWith("data:image/webp;base64,", StringComparison.Ordinal);
+                if (!isAllowedRaster)
                 {
-                    return Results.Json(new ErrorResponse("avatar_must_be_a_data_url"), statusCode: StatusCodes.Status400BadRequest);
+                    return Results.Json(new ErrorResponse("avatar_must_be_png_jpeg_or_webp"), statusCode: StatusCodes.Status400BadRequest);
                 }
             }
 
@@ -104,15 +117,18 @@ public static class AuthEndpoints
             return changed
                 ? Results.Ok(new ChangePasswordResponse(true))
                 : Results.Json(new ErrorResponse("invalid_credentials"), statusCode: StatusCodes.Status401Unauthorized);
-        }).RequireAuthorization();
+        }).RequireAuthorization().RequireRateLimiting("auth");
 
         // docs/modules/02_IDENTITY_AND_AUTHENTICATION.md §5 UC-05 (M6). Enrolling alone does
         // not enable MFA — the account must also complete /mfa/verify with a real code.
+        // Rejects with 409 when MFA is already enabled (prevents silent TOTP takeover).
         group.MapPost("/mfa/enroll", async (IAuthService authService, ClaimsPrincipal user, CancellationToken ct) =>
         {
             var enrollment = await authService.EnrollMfaAsync(user.GetUserId(), ct);
-            return Results.Ok(new MfaEnrollResponse(enrollment.Base32Secret, enrollment.OtpAuthUri));
-        }).RequireAuthorization();
+            return enrollment is null
+                ? Results.Json(new ErrorResponse("mfa_already_enabled"), statusCode: StatusCodes.Status409Conflict)
+                : Results.Ok(new MfaEnrollResponse(enrollment.Base32Secret, enrollment.OtpAuthUri));
+        }).RequireAuthorization().RequireRateLimiting("auth");
 
         group.MapPost("/mfa/verify", async (MfaVerifyRequest request, IAuthService authService, ClaimsPrincipal user, CancellationToken ct) =>
         {
@@ -120,7 +136,7 @@ public static class AuthEndpoints
             return verified
                 ? Results.Ok(new MfaVerifyResponse(true))
                 : Results.Json(new ErrorResponse("invalid_mfa_code"), statusCode: StatusCodes.Status401Unauthorized);
-        }).RequireAuthorization();
+        }).RequireAuthorization().RequireRateLimiting("auth");
 
         // Requires the current password, same principle as change-password: turning off a
         // security control must not be possible with only a still-open/stolen session.
@@ -130,7 +146,7 @@ public static class AuthEndpoints
             return disabled
                 ? Results.Ok(new MfaVerifyResponse(false))
                 : Results.Json(new ErrorResponse("invalid_credentials"), statusCode: StatusCodes.Status401Unauthorized);
-        }).RequireAuthorization();
+        }).RequireAuthorization().RequireRateLimiting("auth");
     }
 
     // Named records (rather than anonymous objects) so the response shape is explicit and
@@ -138,6 +154,9 @@ public static class AuthEndpoints
     private static IResult ToHttpResult(AuthOutcome outcome) => outcome switch
     {
         AuthSuccess success => Results.Ok(new LoginResponse(success.AccessToken, success.RefreshToken, success.ExpiresAt)),
+        AuthMfaRequired mfaRequired => Results.Json(
+            new MfaRequiredErrorResponse("mfa_required", mfaRequired.MfaChallengeToken),
+            statusCode: StatusCodes.Status401Unauthorized),
         AuthFailure failure => Results.Json(new ErrorResponse(failure.Reason), statusCode: StatusCodes.Status401Unauthorized),
         _ => Results.Problem(),
     };
@@ -148,9 +167,16 @@ public static class AuthEndpoints
 
 // Email is still the wire field name for backward compatibility, but its value is passed
 // straight through to LoginAsync(emailOrUsername, ...) — a User's Username works here too.
-public sealed record LoginRequest(string Email, string Password, string? MfaCode, string? RecaptchaToken = null);
+public sealed record LoginRequest(
+    string? Email = null,
+    string? Password = null,
+    string? MfaCode = null,
+    string? RecaptchaToken = null,
+    string? MfaChallengeToken = null);
 
 public sealed record RefreshRequest(string RefreshToken);
+
+public sealed record LogoutRequest(string RefreshToken);
 
 public sealed record MfaVerifyRequest(string Code);
 
@@ -161,6 +187,8 @@ public sealed record ChangePasswordRequest(string CurrentPassword, string NewPas
 public sealed record LoginResponse(string AccessToken, string RefreshToken, DateTimeOffset ExpiresAt);
 
 public sealed record ErrorResponse(string Error);
+
+public sealed record MfaRequiredErrorResponse(string Error, string MfaChallengeToken);
 
 public sealed record MeResponse(
     string Id, string Email, bool MfaEnabled,

@@ -10,10 +10,11 @@ import type {
 } from "@/types/api";
 
 export interface LoginPayload {
-  email: string;
-  password: string;
+  email?: string;
+  password?: string;
   mfaCode?: string;
   recaptchaToken?: string | null;
+  mfaChallengeToken?: string | null;
 }
 
 export function useLogin() {
@@ -47,8 +48,18 @@ export function useMe() {
 }
 
 export function useLogout() {
+  const qc = useQueryClient();
   const clear = useAuthStore((s) => s.clear);
-  return () => {
+  return async () => {
+    const refreshToken = useAuthStore.getState().refreshToken;
+    if (refreshToken) {
+      await apiFetch<void>("/api/v1/auth/logout", {
+        method: "POST",
+        body: JSON.stringify({ refreshToken }),
+        skipAuthRefresh: true,
+      }).catch(() => {});
+    }
+    qc.clear();
     clear();
     window.location.assign("/login");
   };

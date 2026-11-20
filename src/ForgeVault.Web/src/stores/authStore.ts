@@ -68,7 +68,10 @@ export const useAuthStore = create<AuthState>()(
           expiresAt: session.expiresAt,
         }),
       setUser: (user) => set({ user }),
-      clear: () => set({ accessToken: null, refreshToken: null, expiresAt: null, user: null }),
+      clear: () => {
+        set({ accessToken: null, refreshToken: null, expiresAt: null, user: null });
+        authStorage.removeItem("forgevault-auth");
+      },
     }),
     { name: "forgevault-auth", storage: createJSONStorage(() => authStorage) },
   ),

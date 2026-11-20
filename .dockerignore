@@ -1,0 +1,12 @@
+.env
+.env.*
+!.env.example
+.git
+.gitignore
+.claude
+**/bin
+**/obj
+**/node_modules
+src/ForgeVault.Web
+docs
+scripts
