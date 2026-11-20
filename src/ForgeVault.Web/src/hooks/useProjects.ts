@@ -27,12 +27,15 @@ export function useCreateProject(organizationId: string) {
   });
 }
 
-export function useUpdateProject(id: string) {
+export function useUpdateProject(organizationId: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (payload: { name?: string; slug?: string; description?: string; status?: ProjectStatus }) =>
+    mutationFn: ({ id, ...payload }: { id: string; name?: string; slug?: string; description?: string; status?: ProjectStatus }) =>
       apiPut<ProjectResponse>(`/api/v1/projects/${id}`, payload),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["projects", id] }),
+    onSuccess: (_data, vars) => {
+      qc.invalidateQueries({ queryKey: ["projects", vars.id] });
+      qc.invalidateQueries({ queryKey: ["organizations", organizationId, "projects"] });
+    },
   });
 }
 
