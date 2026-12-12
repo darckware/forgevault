@@ -34,13 +34,20 @@ public sealed class VaultTools
     public static async Task<object> SecretMetadataAsync(
         [Description("The secret's id")] Guid secretId,
         ForgeVaultDbContext db,
+        IPermissionChecker permissions,
         ClaimsPrincipal user,
         CancellationToken ct)
     {
-        var secret = await db.Secrets.FindAsync([secretId], ct);
-        if (secret is null)
+        var resolved = await SecretScopeResolver.ResolveWithScopeAsync(db, secretId, ct);
+        if (resolved is null)
         {
             throw new McpException("secret_not_found");
+        }
+
+        var (secret, scope) = resolved.Value;
+        if (!await SecretAccessAuthorizer.CanReadMetadataAsync(db, permissions, user.GetUserId(), secretId, scope, ct))
+        {
+            throw new McpException("forbidden");
         }
 
         db.AuditLogs.Add(AuditLogFactory.Create(
@@ -151,9 +158,12 @@ public sealed class VaultTools
             throw new McpException("secret_not_found");
         }
 
-        var allowed = parsedPermission == Permission.SecretReadValue
-            ? await SecretAccessAuthorizer.CanReadValueAsync(db, permissions, user.GetUserId(), secretId, resolved.Value.Scope, ct)
-            : await permissions.HasPermissionAsync(user.GetUserId(), parsedPermission, resolved.Value.Scope, ct);
+        var allowed = parsedPermission switch
+        {
+            Permission.SecretReadValue => await SecretAccessAuthorizer.CanReadValueAsync(db, permissions, user.GetUserId(), secretId, resolved.Value.Scope, ct),
+            Permission.SecretWrite => await SecretAccessAuthorizer.CanManageSecretAsync(db, permissions, user.GetUserId(), resolved.Value.Secret, resolved.Value.Scope, ct),
+            _ => await permissions.HasPermissionAsync(user.GetUserId(), parsedPermission, resolved.Value.Scope, ct),
+        };
         return new { allowed };
     }
 
@@ -290,7 +300,7 @@ public sealed class VaultTools
     {
         var (secret, scope) = await ResolveOrThrowAsync(db, secretId, ct);
         var actorId = user.GetUserId();
-        if (!await permissions.HasPermissionAsync(actorId, Permission.SecretWrite, scope, ct))
+        if (!await SecretAccessAuthorizer.CanManageSecretAsync(db, permissions, actorId, secret, scope, ct))
         {
             throw new McpException("forbidden");
         }
@@ -343,7 +353,7 @@ public sealed class VaultTools
         ClaimsPrincipal user, CancellationToken ct)
     {
         var (secret, scope) = await ResolveOrThrowAsync(db, secretId, ct);
-        if (!await permissions.HasPermissionAsync(user.GetUserId(), Permission.SecretWrite, scope, ct))
+        if (!await SecretAccessAuthorizer.CanManageSecretAsync(db, permissions, user.GetUserId(), secret, scope, ct))
             throw new McpException("forbidden");
         await SecretRestriction.ChangeAsync(db, secret, restricted, user.GetUserId(), user.GetActorType(), NewRequestId(), ct);
         return SecretScopeResolver.ToMetadataResponse(secret);
@@ -362,7 +372,7 @@ public sealed class VaultTools
     {
         var (secret, scope) = await ResolveOrThrowAsync(db, secretId, ct);
         var actorId = user.GetUserId();
-        if (!await permissions.HasPermissionAsync(actorId, Permission.SecretWrite, scope, ct))
+        if (!await SecretAccessAuthorizer.CanManageSecretAsync(db, permissions, actorId, secret, scope, ct))
         {
             throw new McpException("forbidden");
         }
@@ -410,7 +420,7 @@ public sealed class VaultTools
     {
         var (secret, scope) = await ResolveOrThrowAsync(db, secretId, ct);
         var actorId = user.GetUserId();
-        if (!await permissions.HasPermissionAsync(actorId, Permission.SecretWrite, scope, ct))
+        if (!await SecretAccessAuthorizer.CanManageSecretAsync(db, permissions, actorId, secret, scope, ct))
         {
             throw new McpException("forbidden");
         }
@@ -451,8 +461,8 @@ public sealed class VaultTools
         ClaimsPrincipal user,
         CancellationToken ct)
     {
-        var (_, scope) = await ResolveOrThrowAsync(db, secretId, ct);
-        if (!await permissions.HasPermissionAsync(user.GetUserId(), Permission.SecretWrite, scope, ct))
+        var (secret, scope) = await ResolveOrThrowAsync(db, secretId, ct);
+        if (!await SecretAccessAuthorizer.CanManageSecretAsync(db, permissions, user.GetUserId(), secret, scope, ct))
         {
             throw new McpException("forbidden");
         }
@@ -481,9 +491,9 @@ public sealed class VaultTools
         ClaimsPrincipal user,
         CancellationToken ct)
     {
-        var (_, scope) = await ResolveOrThrowAsync(db, secretId, ct);
+        var (secret, scope) = await ResolveOrThrowAsync(db, secretId, ct);
         var callerId = user.GetUserId();
-        if (!await permissions.HasPermissionAsync(callerId, Permission.SecretWrite, scope, ct))
+        if (!await SecretAccessAuthorizer.CanManageSecretAsync(db, permissions, callerId, secret, scope, ct))
         {
             throw new McpException("forbidden");
         }
@@ -528,7 +538,7 @@ public sealed class VaultTools
 
         var resolved = await SecretScopeResolver.ResolveWithScopeAsync(db, grant.SecretId, ct);
         var callerId = user.GetUserId();
-        if (resolved is null || !await permissions.HasPermissionAsync(callerId, Permission.SecretWrite, resolved.Value.Scope, ct))
+        if (resolved is null || !await SecretAccessAuthorizer.CanManageSecretAsync(db, permissions, callerId, resolved.Value.Secret, resolved.Value.Scope, ct))
         {
             throw new McpException("forbidden");
         }

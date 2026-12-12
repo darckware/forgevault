@@ -32,7 +32,7 @@ const PASSWORD_CHARSET = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456
 const PROFILE_OPTIONS: { value: UserAccessProfile; label: string }[] = [
   { value: "User", label: "Usuário (ReadOnly)" },
   { value: "Admin", label: "Admin (Admin)" },
-  { value: "Agent", label: "Agente (Agent)" },
+  { value: "Agent", label: "Agente (somente credenciais próprias)" },
 ];
 
 const PROFILE_META: Record<UserAccessProfile, { label: string; tone: BadgeTone }> = {

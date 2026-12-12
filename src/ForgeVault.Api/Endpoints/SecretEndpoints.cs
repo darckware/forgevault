@@ -109,12 +109,14 @@ public static class SecretEndpoints
                 }
             }
 
+            var isAgentUser = await SecretAccessAuthorizer.IsAgentUserAsync(db, identityId, ct);
             var grantedSecretIds = await db.SecretAccessGrants
                 .Where(g => g.IdentityId == identityId && g.RevokedAt == null)
                 .Select(g => g.SecretId)
                 .ToListAsync(ct);
             var query = db.Secrets.Where(s =>
-                readableEnvironmentIds.Contains(s.EnvironmentId) || grantedSecretIds.Contains(s.Id));
+                (readableEnvironmentIds.Contains(s.EnvironmentId) && (!isAgentUser || s.OwnerId == identityId)) ||
+                grantedSecretIds.Contains(s.Id));
             if (environmentId is not null)
             {
                 query = query.Where(s => s.EnvironmentId == environmentId);
@@ -131,7 +133,7 @@ public static class SecretEndpoints
             var resolved = await SecretScopeResolver.ResolveWithScopeAsync(db, id, ct);
             if (resolved is null) return Results.NotFound();
             var (secret, scope) = resolved.Value;
-            if (!await permissions.HasPermissionAsync(user.GetUserId(), Permission.SecretWrite, scope, ct))
+            if (!await SecretAccessAuthorizer.CanManageSecretAsync(db, permissions, user.GetUserId(), secret, scope, ct))
                 return Results.Forbid();
             await SecretRestriction.ChangeAsync(db, secret, request.Restricted, user.GetUserId(), user.GetActorType(), http.TraceIdentifier, ct);
             return Results.Ok(SecretScopeResolver.ToMetadataResponse(secret));
@@ -177,7 +179,7 @@ public static class SecretEndpoints
 
             var (secret, scope) = resolved.Value;
             var actorId = user.GetUserId();
-            if (!await permissions.HasPermissionAsync(actorId, Permission.SecretWrite, scope, ct))
+            if (!await SecretAccessAuthorizer.CanManageSecretAsync(db, permissions, actorId, secret, scope, ct))
             {
                 return Results.Forbid();
             }
@@ -349,7 +351,7 @@ public static class SecretEndpoints
 
             var (secret, scope) = resolved.Value;
             var actorId = user.GetUserId();
-            if (!await permissions.HasPermissionAsync(actorId, Permission.SecretWrite, scope, ct))
+            if (!await SecretAccessAuthorizer.CanManageSecretAsync(db, permissions, actorId, secret, scope, ct))
             {
                 return Results.Forbid();
             }
@@ -415,7 +417,7 @@ public static class SecretEndpoints
 
             var (secret, scope) = resolved.Value;
             var actorId = user.GetUserId();
-            if (!await permissions.HasPermissionAsync(actorId, Permission.SecretWrite, scope, ct))
+            if (!await SecretAccessAuthorizer.CanManageSecretAsync(db, permissions, actorId, secret, scope, ct))
             {
                 return Results.Forbid();
             }
@@ -463,8 +465,8 @@ public static class SecretEndpoints
                 return Results.NotFound();
             }
 
-            var (_, scope) = resolved.Value;
-            if (!await permissions.HasPermissionAsync(user.GetUserId(), Permission.SecretWrite, scope, ct))
+            var (secret, scope) = resolved.Value;
+            if (!await SecretAccessAuthorizer.CanManageSecretAsync(db, permissions, user.GetUserId(), secret, scope, ct))
             {
                 return Results.Forbid();
             }

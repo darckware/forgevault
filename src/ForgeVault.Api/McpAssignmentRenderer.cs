@@ -74,6 +74,7 @@ internal static class McpAssignmentRenderer
         }
 
         var isSelf = callerId == assignment.IdentityId;
+        var isAgentUser = await SecretAccessAuthorizer.IsAgentUserAsync(db, callerId, ct);
         var resolvedValues = new Dictionary<string, string>();
 
         using var paramDoc = JsonDocument.Parse(assignment.ParamValuesJson);
@@ -112,9 +113,10 @@ internal static class McpAssignmentRenderer
             // Self-render trusts the assignment (an Owner/Admin with McpRegistryWrite already
             // decided this identity should have this value when creating it); rendering on
             // someone else's behalf still requires holding SecretReadValue on every
-            // referenced secret, same as credential.request. Restricted secrets always
-            // require an explicit grant, including when rendering one's own assignment.
-            if ((secret.Restricted || !isSelf) &&
+            // referenced secret, same as credential.request. Restricted secrets and Agent
+            // user accounts always require CanReadValueAsync (ownership or explicit grant),
+            // including when rendering one's own assignment.
+            if ((secret.Restricted || !isSelf || isAgentUser) &&
                 !await SecretAccessAuthorizer.CanReadValueAsync(db, permissions, callerId, secretId, scope, ct))
             {
                 db.AuditLogs.Add(AuditLogFactory.Create(

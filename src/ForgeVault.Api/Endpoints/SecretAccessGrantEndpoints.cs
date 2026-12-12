@@ -33,9 +33,9 @@ public static class SecretAccessGrantEndpoints
                 return Results.NotFound(new ErrorResponse("secret_not_found"));
             }
 
-            var (_, scope) = resolved.Value;
+            var (secret, scope) = resolved.Value;
             var callerId = user.GetUserId();
-            if (!await permissions.HasPermissionAsync(callerId, Permission.SecretWrite, scope, ct))
+            if (!await SecretAccessAuthorizer.CanManageSecretAsync(db, permissions, callerId, secret, scope, ct))
             {
                 return Results.Forbid();
             }
@@ -82,7 +82,7 @@ public static class SecretAccessGrantEndpoints
 
             var resolved = await SecretScopeResolver.ResolveWithScopeAsync(db, grant.SecretId, ct);
             var callerId = user.GetUserId();
-            if (resolved is null || !await permissions.HasPermissionAsync(callerId, Permission.SecretWrite, resolved.Value.Scope, ct))
+            if (resolved is null || !await SecretAccessAuthorizer.CanManageSecretAsync(db, permissions, callerId, resolved.Value.Secret, resolved.Value.Scope, ct))
             {
                 return Results.Forbid();
             }
@@ -113,7 +113,7 @@ public static class SecretAccessGrantEndpoints
                 return Results.NotFound(new ErrorResponse("secret_not_found"));
             }
 
-            if (!await permissions.HasPermissionAsync(user.GetUserId(), Permission.SecretWrite, resolved.Value.Scope, ct))
+            if (!await SecretAccessAuthorizer.CanManageSecretAsync(db, permissions, user.GetUserId(), resolved.Value.Secret, resolved.Value.Scope, ct))
             {
                 return Results.Forbid();
             }

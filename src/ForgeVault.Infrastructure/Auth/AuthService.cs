@@ -36,7 +36,9 @@ public sealed class AuthService(
             return new AuthFailure("invalid_credentials");
         }
 
-        var user = await db.Users.SingleOrDefaultAsync(u => u.Email == emailOrUsername || u.Username == emailOrUsername, ct);
+        var normalizedIdentifier = emailOrUsername.Trim();
+        var user = await db.Users.SingleOrDefaultAsync(
+            u => u.Email == normalizedIdentifier || u.Username == normalizedIdentifier, ct);
 
         // Same failure reason regardless of whether the email exists or the password is
         // wrong — never let a caller distinguish "no such user" from "wrong password".

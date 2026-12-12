@@ -213,6 +213,18 @@ public static class UserEndpoints
 
                 if (target.AccessProfile != newProfile)
                 {
+                    if (id == callerId)
+                    {
+                        return Results.Conflict(new ErrorResponse("cannot_change_own_profile"));
+                    }
+
+                    var previousProfile = target.AccessProfile;
+                    if (!await SyncOrganizationProfileRoleAsync(
+                        db, permissions, callerId, user.GetActorType(), target.Id, previousProfile, newProfile, http.TraceIdentifier, ct))
+                    {
+                        return Results.Forbid();
+                    }
+
                     target.AccessProfile = newProfile;
                     target.IsAdmin = newProfile == UserAccessProfile.Admin;
                     db.AuditLogs.Add(AuditLogFactory.Create(
@@ -221,8 +233,21 @@ public static class UserEndpoints
             }
             else if (request.IsAdmin is { } isAdmin && target.IsAdmin != isAdmin)
             {
+                if (id == callerId)
+                {
+                    return Results.Conflict(new ErrorResponse("cannot_change_own_profile"));
+                }
+
+                var previousProfile = target.AccessProfile;
+                var nextProfile = isAdmin ? UserAccessProfile.Admin : UserAccessProfile.User;
+                if (!await SyncOrganizationProfileRoleAsync(
+                    db, permissions, callerId, user.GetActorType(), target.Id, previousProfile, nextProfile, http.TraceIdentifier, ct))
+                {
+                    return Results.Forbid();
+                }
+
                 target.IsAdmin = isAdmin;
-                target.AccessProfile = isAdmin ? UserAccessProfile.Admin : UserAccessProfile.User;
+                target.AccessProfile = nextProfile;
                 db.AuditLogs.Add(AuditLogFactory.Create(
                     callerId, user.GetActorType(), isAdmin ? "USER_ADMIN_BADGE_GRANTED" : "USER_ADMIN_BADGE_REVOKED", "user", target.Id, http.TraceIdentifier));
             }
@@ -421,6 +446,73 @@ public static class UserEndpoints
             if (scope is null || !await permissions.HasPermissionAsync(callerId, Permission.UserManage, scope, ct))
             {
                 return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static async Task<bool> SyncOrganizationProfileRoleAsync(
+        ForgeVaultDbContext db,
+        IPermissionChecker permissions,
+        Guid callerId,
+        AuditActorType actorType,
+        Guid targetUserId,
+        UserAccessProfile previousProfile,
+        UserAccessProfile newProfile,
+        string traceId,
+        CancellationToken ct)
+    {
+        var previousRole = MapProfileToRole(previousProfile);
+        var nextRole = MapProfileToRole(newProfile);
+        if (previousRole == nextRole)
+        {
+            return true;
+        }
+
+        var orgAssignments = await db.RoleAssignments
+            .Where(r => r.IdentityId == targetUserId && r.ScopeType == RoleScopeType.Organization && r.RevokedAt == null && r.Role == previousRole)
+            .ToListAsync(ct);
+
+        // Fail closed before mutating anything if the caller lacks RoleAssignmentWrite on any
+        // organization where a profile-mapped role would be changed.
+        foreach (var oldAssignment in orgAssignments)
+        {
+            var orgScope = new ResourceScope(oldAssignment.ScopeId, null, null);
+            if (!await permissions.HasPermissionAsync(callerId, Permission.RoleAssignmentWrite, orgScope, ct))
+            {
+                return false;
+            }
+        }
+
+        var now = DateTimeOffset.UtcNow;
+        foreach (var oldAssignment in orgAssignments)
+        {
+            oldAssignment.RevokedAt = now;
+            db.AuditLogs.Add(AuditLogFactory.Create(
+                callerId, actorType, "ACCESS_REVOKED", "role_assignment", oldAssignment.Id, traceId));
+
+            var alreadyHasNext = await db.RoleAssignments.AnyAsync(
+                r => r.IdentityId == targetUserId &&
+                     r.ScopeType == RoleScopeType.Organization &&
+                     r.ScopeId == oldAssignment.ScopeId &&
+                     r.Role == nextRole &&
+                     r.RevokedAt == null, ct);
+
+            if (!alreadyHasNext)
+            {
+                var nextAssignment = new RoleAssignment
+                {
+                    Id = Guid.NewGuid(),
+                    IdentityId = targetUserId,
+                    Role = nextRole,
+                    ScopeType = RoleScopeType.Organization,
+                    ScopeId = oldAssignment.ScopeId,
+                    CreatedAt = now,
+                };
+                db.RoleAssignments.Add(nextAssignment);
+                db.AuditLogs.Add(AuditLogFactory.Create(
+                    callerId, actorType, "ACCESS_GRANTED", "role_assignment", nextAssignment.Id, traceId));
             }
         }
 
