@@ -21,6 +21,7 @@ body,
  *   --forge-accent:  #EDE9FE (light soft purple surface)
  */
 :root {
+  color-scheme: light;
   --forge-cyan: #06B6D4;
   --forge-blue: #2563EB;
   --forge-purple: #7C3AED;
@@ -52,6 +53,7 @@ body,
 }
 
 .dark {
+  color-scheme: dark;
   --vault-bg: 11 16 32;               /* #0B1020 */
   --vault-bg-deep: 8 12 24;           /* #080C18 */
   --vault-surface: 30 41 59;          /* #1E293B */
@@ -87,4 +89,17 @@ h3 {
 :focus-visible {
   outline: 2px solid var(--forge-cyan);
   outline-offset: 2px;
+}
+
+/* Override browser autofill background/text so dark & light inputs keep the ForgeVault theme */
+input:-webkit-autofill,
+input:-webkit-autofill:hover,
+input:-webkit-autofill:focus,
+textarea:-webkit-autofill,
+select:-webkit-autofill {
+  -webkit-box-shadow: 0 0 0 1000px rgb(var(--vault-bg)) inset;
+  box-shadow: 0 0 0 1000px rgb(var(--vault-bg)) inset;
+  -webkit-text-fill-color: rgb(var(--tw-slate-100));
+  caret-color: rgb(var(--tw-slate-100));
+  transition: background-color 99999s ease-in-out 0s;
 }
