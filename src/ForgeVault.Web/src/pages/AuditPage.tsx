@@ -2,30 +2,27 @@ import { useState } from "react";
 import { ShieldCheck } from "lucide-react";
 import { Card } from "@/components/ui/Card";
 import { Input } from "@/components/ui/Input";
-import { Button } from "@/components/ui/Button";
 import { Table } from "@/components/ui/Table";
 import { MonoId } from "@/components/ui/MonoId";
+import { Pagination } from "@/components/ui/Pagination";
 import { Spinner } from "@/components/ui/Spinner";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { formatDateTime } from "@/lib/format";
 import { useAudit, type AuditFilters } from "@/hooks/useAudit";
 import type { AuditLogResponse } from "@/types/api";
 
-const PAGE_SIZE = 25;
-
 export function AuditPage() {
   const [filters, setFilters] = useState<AuditFilters>({});
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(25);
   const [expandedId, setExpandedId] = useState<string | null>(null);
 
-  const { data, isLoading } = useAudit({ ...filters, page, pageSize: PAGE_SIZE });
+  const { data, isLoading } = useAudit({ ...filters, page, pageSize });
 
   const updateFilter = (key: keyof AuditFilters, value: string) => {
     setPage(1);
     setFilters((prev) => ({ ...prev, [key]: value || undefined }));
   };
-
-  const totalPages = data ? Math.max(1, Math.ceil(data.total / PAGE_SIZE)) : 1;
 
   return (
     <Card title="Audit Log">
@@ -47,6 +44,7 @@ export function AuditPage() {
           <Table<AuditLogResponse>
             keyField="id"
             rows={data.items}
+            paginate={false}
             onRowClick={(row) => setExpandedId(expandedId === row.id ? null : row.id)}
             columns={[
               { key: "timestamp", header: "Timestamp", render: (r) => formatDateTime(r.timestamp) },
@@ -70,19 +68,17 @@ export function AuditPage() {
             </div>
           )}
 
-          <div className="mt-4 flex flex-wrap items-center justify-between gap-2 text-sm text-slate-400">
-            <span>
-              Page {page} of {totalPages} ({data.total} total)
-            </span>
-            <div className="flex gap-2">
-              <Button variant="ghost" size="sm" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>
-                Previous
-              </Button>
-              <Button variant="ghost" size="sm" disabled={page >= totalPages} onClick={() => setPage((p) => p + 1)}>
-                Next
-              </Button>
-            </div>
-          </div>
+          <Pagination
+            page={page}
+            pageSize={pageSize}
+            total={data.total}
+            onPageChange={setPage}
+            onPageSizeChange={(nextSize) => {
+              setPageSize(nextSize);
+              setPage(1);
+            }}
+            pageSizeOptions={[10, 25, 50, 100]}
+          />
         </>
       )}
     </Card>
