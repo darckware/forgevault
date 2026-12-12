@@ -44,12 +44,22 @@ export function useUpdateUser() {
       ...payload
     }: {
       id: string;
+      email?: string;
       username?: string;
       firstName?: string;
       lastName?: string;
       isAdmin?: boolean;
       accessProfile?: UserAccessProfile;
     }) => apiPatch<UserResponse>(`/api/v1/users/${id}`, payload),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["users"] }),
+  });
+}
+
+export function useResetUserPassword() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, newPassword }: { id: string; newPassword: string }) =>
+      apiPost<{ reset: boolean }>(`/api/v1/users/${id}/reset-password`, { newPassword }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["users"] }),
   });
 }

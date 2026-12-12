@@ -58,6 +58,10 @@ public static class UserEndpoints
             }
 
             var profile = request.AccessProfile ?? UserAccessProfile.User;
+            if (!Enum.IsDefined(profile))
+            {
+                return Results.Json(new ErrorResponse("invalid_access_profile"), statusCode: StatusCodes.Status400BadRequest);
+            }
             ResourceScope? assignmentScope = null;
             if (request.OrganizationId is { } orgId)
             {
@@ -158,38 +162,62 @@ public static class UserEndpoints
                 return Results.Forbid();
             }
 
-            if (request.Username is not null)
+            var nextEmail = request.Email is not null
+                ? (string.IsNullOrWhiteSpace(request.Email) ? null : request.Email.Trim())
+                : target.Email;
+            var nextUsername = request.Username is not null
+                ? (string.IsNullOrWhiteSpace(request.Username) ? null : request.Username.Trim())
+                : target.Username;
+
+            if (nextEmail is null && nextUsername is null)
             {
-                var normalized = string.IsNullOrWhiteSpace(request.Username) ? null : request.Username.Trim();
-                if (normalized is null && target.Email is null)
+                return Results.Json(new ErrorResponse("email_or_username_required"), statusCode: StatusCodes.Status400BadRequest);
+            }
+
+            if (request.Email is not null)
+            {
+                if (nextEmail is not null && await db.Users.AnyAsync(u => u.Id != id && u.Email == nextEmail, ct))
                 {
-                    return Results.Json(new ErrorResponse("email_or_username_required"), statusCode: StatusCodes.Status400BadRequest);
+                    return Results.Conflict(new ErrorResponse("email_taken"));
                 }
 
-                if (normalized is not null && await db.Users.AnyAsync(u => u.Id != id && u.Username == normalized, ct))
+                target.Email = nextEmail;
+            }
+
+            if (request.Username is not null)
+            {
+                if (nextUsername is not null && await db.Users.AnyAsync(u => u.Id != id && u.Username == nextUsername, ct))
                 {
                     return Results.Conflict(new ErrorResponse("username_taken"));
                 }
 
-                target.Username = normalized;
+                target.Username = nextUsername;
             }
 
             if (request.FirstName is not null)
             {
-                target.FirstName = request.FirstName.Length == 0 ? null : request.FirstName;
+                target.FirstName = string.IsNullOrWhiteSpace(request.FirstName) ? null : request.FirstName.Trim();
             }
 
             if (request.LastName is not null)
             {
-                target.LastName = request.LastName.Length == 0 ? null : request.LastName;
+                target.LastName = string.IsNullOrWhiteSpace(request.LastName) ? null : request.LastName.Trim();
             }
 
-            if (request.AccessProfile is { } newProfile && target.AccessProfile != newProfile)
+            if (request.AccessProfile is { } newProfile)
             {
-                target.AccessProfile = newProfile;
-                target.IsAdmin = newProfile == UserAccessProfile.Admin;
-                db.AuditLogs.Add(AuditLogFactory.Create(
-                    callerId, user.GetActorType(), "USER_PROFILE_UPDATED", "user", target.Id, http.TraceIdentifier));
+                if (!Enum.IsDefined(newProfile))
+                {
+                    return Results.Json(new ErrorResponse("invalid_access_profile"), statusCode: StatusCodes.Status400BadRequest);
+                }
+
+                if (target.AccessProfile != newProfile)
+                {
+                    target.AccessProfile = newProfile;
+                    target.IsAdmin = newProfile == UserAccessProfile.Admin;
+                    db.AuditLogs.Add(AuditLogFactory.Create(
+                        callerId, user.GetActorType(), "USER_PROFILE_UPDATED", "user", target.Id, http.TraceIdentifier));
+                }
             }
             else if (request.IsAdmin is { } isAdmin && target.IsAdmin != isAdmin)
             {
@@ -203,6 +231,60 @@ public static class UserEndpoints
             await db.SaveChangesAsync(ct);
 
             return Results.Ok(ToResponse(target));
+        });
+
+        // Admin password reset — passwords are one-way PBKDF2-hashed and can never be
+        // retrieved after creation, so rotation/revocation generates a fresh password and
+        // immediately revokes every active refresh token for the target account.
+        group.MapPost("/{id:guid}/reset-password", async (
+            Guid id,
+            ResetUserPasswordRequest request,
+            ForgeVaultDbContext db,
+            IPasswordHasher passwordHasher,
+            IPermissionChecker permissions,
+            ClaimsPrincipal user,
+            HttpContext http,
+            CancellationToken ct) =>
+        {
+            var callerId = user.GetUserId();
+            var target = await db.Users.FindAsync([id], ct);
+            if (target is null)
+            {
+                return Results.NotFound();
+            }
+
+            if (!await CanManageUserAsync(db, permissions, callerId, id, ct))
+            {
+                return Results.Forbid();
+            }
+
+            if (id == callerId)
+            {
+                return Results.Json(new ErrorResponse("cannot_reset_own_password"), statusCode: StatusCodes.Status400BadRequest);
+            }
+
+            if (string.IsNullOrEmpty(request.NewPassword) || request.NewPassword.Length < 8)
+            {
+                return Results.Json(new ErrorResponse("password_too_short"), statusCode: StatusCodes.Status400BadRequest);
+            }
+
+            var now = DateTimeOffset.UtcNow;
+            target.PasswordHash = passwordHasher.Hash(request.NewPassword);
+            target.UpdatedAt = now;
+
+            var activeTokens = await db.RefreshTokens
+                .Where(t => t.UserId == id && t.RevokedAt == null)
+                .ToListAsync(ct);
+            foreach (var token in activeTokens)
+            {
+                token.RevokedAt = now;
+            }
+
+            db.AuditLogs.Add(AuditLogFactory.Create(
+                callerId, user.GetActorType(), "USER_PASSWORD_RESET", "user", target.Id, http.TraceIdentifier));
+            await db.SaveChangesAsync(ct);
+
+            return Results.Ok(new ResetUserPasswordResponse(true));
         });
 
         // Hard delete — the CRUD verb deactivate/reactivate never covered (those keep the
@@ -368,11 +450,16 @@ public sealed record CreateUserRequest(
     Guid? OrganizationId = null);
 
 public sealed record UpdateUserRequest(
-    string? Username,
-    string? FirstName,
-    string? LastName,
-    bool? IsAdmin,
-    UserAccessProfile? AccessProfile = null);
+    string? Username = null,
+    string? FirstName = null,
+    string? LastName = null,
+    bool? IsAdmin = null,
+    UserAccessProfile? AccessProfile = null,
+    string? Email = null);
+
+public sealed record ResetUserPasswordRequest(string NewPassword);
+
+public sealed record ResetUserPasswordResponse(bool Reset);
 
 public sealed record UserResponse(
     Guid Id, string? Email, bool MfaEnabled, bool IsActive,
