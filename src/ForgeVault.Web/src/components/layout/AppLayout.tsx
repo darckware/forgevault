@@ -38,11 +38,9 @@ export function AppLayout() {
         >
           <Menu className="h-5 w-5" />
         </button>
-        <div className="flex items-center gap-2">
-          <img src="/forgevault-icon.svg" alt="ForgeVault" className="h-6 w-6 shrink-0" />
-          <span className="font-heading text-sm font-bold tracking-wide text-slate-100">
-            Forge<span className="text-vault-accent-bright">Vault</span>
-          </span>
+        <div className="flex items-center">
+          <img src="/forgevault-logo-light.svg?v=1.1" alt="ForgeVault" className="h-8 w-auto dark:hidden" />
+          <img src="/forgevault-logo-dark.svg?v=1.1" alt="ForgeVault" className="hidden h-8 w-auto dark:block" />
         </div>
         <span className="w-8" aria-hidden="true" />
       </header>
