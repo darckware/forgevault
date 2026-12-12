@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Outlet, useLocation } from "react-router-dom";
 import { Menu } from "lucide-react";
+import { BrandLogo } from "./BrandLogo";
 import { Sidebar } from "./Sidebar";
 
 // Identity (email/avatar) and account actions (profile, change password, admin, logout)
@@ -38,10 +39,7 @@ export function AppLayout() {
         >
           <Menu className="h-5 w-5" />
         </button>
-        <div className="flex items-center">
-          <img src="/forgevault-logo-light.svg?v=1.1" alt="ForgeVault" className="h-8 w-auto dark:hidden" />
-          <img src="/forgevault-logo-dark.svg?v=1.1" alt="ForgeVault" className="hidden h-8 w-auto dark:block" />
-        </div>
+        <BrandLogo size="sm" />
         <span className="w-8" aria-hidden="true" />
       </header>
 

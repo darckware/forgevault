@@ -14,6 +14,7 @@ import {
   X,
 } from "lucide-react";
 import { cn } from "@/lib/cn";
+import { BrandLogo } from "@/components/layout/BrandLogo";
 import { UserMenu } from "@/components/layout/UserMenu";
 
 const COLLAPSE_STORAGE_KEY = "forgevault-sidebar-collapsed";
@@ -72,8 +73,8 @@ export function Sidebar({ mobile = false, onClose }: SidebarProps) {
   return (
     <aside
       className={cn(
-        "flex h-full shrink-0 flex-col border-r border-vault-surface-border bg-vault-bg-deep transition-[width] duration-150",
-        mobile ? "w-full" : collapsed ? "w-16" : "w-56",
+        "flex h-full shrink-0 flex-col border-r border-vault-surface-border bg-vault-bg-deep transition-[width] duration-200",
+        mobile ? "w-full" : collapsed ? "w-[72px]" : "w-64",
       )}
     >
       <div
@@ -92,7 +93,7 @@ export function Sidebar({ mobile = false, onClose }: SidebarProps) {
             aria-label="Expand sidebar"
             className="group relative flex h-10 w-10 items-center justify-center rounded-md hover:bg-vault-surface-dim/60"
           >
-            <img src="/forgevault-icon.svg?v=1.1" alt="" className="h-7 w-7 shrink-0 transition-opacity group-hover:opacity-0" />
+            <img src="/forgevault-icon.svg?v=1.1" alt="ForgeVault" className="h-8 w-auto shrink-0 object-contain transition-opacity group-hover:opacity-0" />
             <PanelLeftOpen className="absolute h-4 w-4 text-slate-300 opacity-0 transition-opacity group-hover:opacity-100" />
             <span className="pointer-events-none absolute left-full top-1/2 z-20 ml-2 -translate-y-1/2 whitespace-nowrap rounded-md border border-vault-surface-border bg-vault-bg px-2 py-1 text-xs font-medium text-slate-100 opacity-0 shadow-vault-glow transition-opacity group-hover:opacity-100">
               Expand sidebar
@@ -100,10 +101,9 @@ export function Sidebar({ mobile = false, onClose }: SidebarProps) {
           </button>
         ) : (
           <>
-            <div className="flex min-w-0 items-center">
-              <img src="/forgevault-logo-light.svg?v=1.1" alt="ForgeVault" className="h-9 w-auto dark:hidden" />
-              <img src="/forgevault-logo-dark.svg?v=1.1" alt="ForgeVault" className="hidden h-9 w-auto dark:block" />
-            </div>
+            <NavLink to="/overview" onClick={mobile ? onClose : undefined} className="min-w-0 rounded-md">
+              <BrandLogo size="md" />
+            </NavLink>
             {mobile ? (
               <button
                 type="button"

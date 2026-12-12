@@ -9,6 +9,7 @@ import ReCAPTCHA from "react-google-recaptcha";
 import { ArrowLeft, Eye, EyeOff, KeyRound, Lock, ScrollText, ShieldCheck, Users } from "lucide-react";
 import { Input } from "@/components/ui/Input";
 import { Button } from "@/components/ui/Button";
+import { BrandLogo } from "@/components/layout/BrandLogo";
 import { ApiError } from "@/lib/api";
 import { useLogin } from "@/hooks/useAuth";
 import { getRememberMe, setRememberMe } from "@/stores/authStore";
@@ -80,13 +81,13 @@ function OtpInput({ value, onChange, autoFocus }: { value: string; onChange: (va
 }
 
 /** Official ForgeVault v1.1 login backdrop (ForgeVault_Kit_Marketing_v1.1):
- * decorative vector shield/lock artwork subtly layered in the background on desktop (lg:),
+ * decorative vector shield/lock artwork softly veiled in the background on desktop (lg:),
  * solid canvas on mobile so the form and marketing copy remain 100% legible. */
 function VaultBackdrop() {
   return (
     <div className="pointer-events-none absolute inset-0 overflow-hidden bg-vault-bg" aria-hidden="true">
-      <div className="hidden h-full w-full bg-[url('/login-bg-light.svg')] bg-cover bg-center bg-no-repeat opacity-35 dark:bg-[url('/login-bg-dark.svg')] dark:opacity-45 lg:block" />
-      <div className="hidden h-full w-full bg-gradient-to-r from-vault-bg/85 via-vault-bg/45 to-vault-bg/80 lg:block" />
+      <div className="hidden h-full w-full bg-[url('/login-bg-light.svg')] bg-cover bg-center bg-no-repeat opacity-[0.14] blur-[0.5px] dark:bg-[url('/login-bg-dark.svg')] dark:opacity-[0.16] lg:block" />
+      <div className="hidden h-full w-full bg-gradient-to-r from-vault-bg/85 via-vault-bg/55 to-vault-bg/90 lg:block" />
     </div>
   );
 }
@@ -201,27 +202,26 @@ export function LoginPage() {
 
       <div className="relative z-10 grid min-h-dvh lg:grid-cols-[1.15fr_1fr]">
         {/* Left: branding & marketing panel over the decorative SVG background (desktop only) */}
-        <div className="hidden flex-col justify-between p-12 lg:flex">
+        <div className="hidden flex-col justify-between p-10 xl:p-14 lg:flex">
           <div>
-            <img src="/forgevault-logo-light.svg?v=1.1" alt="ForgeVault" className="h-12 w-auto dark:hidden" />
-            <img src="/forgevault-logo-dark.svg?v=1.1" alt="ForgeVault" className="hidden h-12 w-auto dark:block" />
+            <BrandLogo size="lg" />
           </div>
 
           <motion.div
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.6, ease: "easeOut" }}
-            className="max-w-lg"
+            className="max-w-xl"
           >
             <p className="mb-4 inline-flex items-center gap-2 rounded-full border border-forge-purple/35 bg-forge-purple/10 px-3 py-1 text-xs font-medium tracking-wide text-vault-accent-bright">
               <span className="h-1.5 w-1.5 rounded-full bg-forge-cyan" />
               Security Plane do ecossistema Darckware
             </p>
-            <h1 className="font-heading text-4xl font-semibold leading-tight tracking-tight text-slate-100">
+            <h1 className="font-heading text-3xl font-semibold leading-tight tracking-tight text-slate-100 xl:text-4xl">
               O cofre central de credenciais para humanos, agentes e serviços.
             </h1>
 
-            <div className="mt-10 flex flex-col gap-6">
+            <div className="mt-8 flex flex-col gap-5 xl:mt-10 xl:gap-6">
               {PILLARS.map((p, i) => (
                 <motion.div
                   key={p.title}
@@ -230,12 +230,12 @@ export function LoginPage() {
                   transition={{ duration: 0.5, delay: 0.2 + i * 0.12 }}
                   className="flex items-start gap-4"
                 >
-                  <div className="rounded-lg border border-vault-surface-border bg-vault-surface-dim/80 p-2.5 backdrop-blur-sm">
+                  <div className="rounded-lg border border-vault-surface-border bg-vault-surface-dim/90 p-2.5 backdrop-blur-sm">
                     <p.icon className="h-5 w-5 text-vault-accent-bright" />
                   </div>
                   <div>
                     <p className="font-heading font-medium text-slate-100">{p.title}</p>
-                    <p className="text-sm text-slate-400">{p.text}</p>
+                    <p className="text-sm text-slate-300/90">{p.text}</p>
                   </div>
                 </motion.div>
               ))}
@@ -256,8 +256,7 @@ export function LoginPage() {
             className="w-full max-w-sm"
           >
             <div className="mb-8 flex flex-col items-center lg:hidden">
-              <img src="/forgevault-logo-light.svg?v=1.1" alt="ForgeVault" className="h-14 w-auto dark:hidden" />
-              <img src="/forgevault-logo-dark.svg?v=1.1" alt="ForgeVault" className="hidden h-14 w-auto dark:block" />
+              <BrandLogo size="lg" />
             </div>
 
             <div className="rounded-xl border border-vault-surface-border bg-vault-surface-dim p-6 shadow-2xl shadow-black/30 sm:p-8">
