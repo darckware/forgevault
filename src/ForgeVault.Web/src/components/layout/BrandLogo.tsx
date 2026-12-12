@@ -8,20 +8,20 @@ export interface BrandLogoProps {
 // Mirrors CoreTI's sidebar/header brand lockup: hexagonal symbol on the left,
 // crisp two-tone wordmark + tracked uppercase subtitle stacked on the right.
 export function BrandLogo({ size = "md", className }: BrandLogoProps) {
-  const iconClass = size === "lg" ? "h-10 w-auto" : size === "sm" ? "h-7 w-auto" : "h-8 w-auto";
+  const iconClass = size === "lg" ? "h-14 w-auto" : size === "sm" ? "h-7 w-auto" : "h-8 w-auto";
   const wordmarkClass =
     size === "lg"
-      ? "text-[26px]"
+      ? "text-[34px]"
       : size === "sm"
         ? "text-[17px]"
         : "text-[19px]";
   const taglineClass =
     size === "lg"
-      ? "mt-1 text-[9.5px] tracking-[0.14em]"
+      ? "mt-1.5 text-[11px] tracking-[0.16em]"
       : "mt-1 text-[7.5px] tracking-[0.12em]";
 
   return (
-    <div className={cn("flex min-w-0 items-center gap-3", size !== "lg" && "gap-2.5", className)}>
+    <div className={cn("flex min-w-0 items-center", size === "lg" ? "gap-3.5" : "gap-2.5", className)}>
       <img
         src="/forgevault-icon.svg?v=1.1"
         alt=""
