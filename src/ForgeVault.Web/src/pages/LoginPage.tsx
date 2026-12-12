@@ -80,14 +80,101 @@ function OtpInput({ value, onChange, autoFocus }: { value: string; onChange: (va
   );
 }
 
-/** Official ForgeVault v1.1 login backdrop (ForgeVault_Kit_Marketing_v1.1):
- * decorative vector shield/lock artwork softly veiled in the background on desktop (lg:),
- * solid canvas on mobile so the form and marketing copy remain 100% legible. */
+/** Deterministic rising-glint field (golden-angle spread so positions never clump or reshuffle),
+ * mirroring ForgeRouter's continuous ambient motion in ForgeVault's cyan/purple brand palette. */
+const AUTH_RISERS = Array.from({ length: 16 }, (_, i) => ({
+  left: `${(i * 137.5) % 100}%`,
+  size: 2 + ((i * 7) % 3),
+  duration: 8 + ((i * 13) % 7),
+  delay: (i * 1.9) % 9,
+  cyan: i % 2 === 0,
+}));
+
+/** Official ForgeVault v1.1 login backdrop with continuous ambient motion (matching ForgeRouter):
+ * softly veiled vector shield/lock artwork + panning grid + drifting brand orbs +
+ * counter-rotating vault-dial rings + rising glints on desktop; clean subtle canvas on mobile. */
 function VaultBackdrop() {
   return (
     <div className="pointer-events-none absolute inset-0 overflow-hidden bg-vault-bg" aria-hidden="true">
-      <div className="hidden h-full w-full bg-[url('/login-bg-light.svg')] bg-cover bg-center bg-no-repeat opacity-[0.14] blur-[0.5px] dark:bg-[url('/login-bg-dark.svg')] dark:opacity-[0.16] lg:block" />
-      <div className="hidden h-full w-full bg-gradient-to-r from-vault-bg/85 via-vault-bg/55 to-vault-bg/90 lg:block" />
+      {/* Official v1.1 vector artwork, softly veiled so marketing copy stays 100% legible */}
+      <div className="hidden h-full w-full bg-[url('/login-bg-light.svg')] bg-cover bg-center bg-no-repeat opacity-[0.12] blur-[0.5px] dark:bg-[url('/login-bg-dark.svg')] dark:opacity-[0.15] lg:block" />
+
+      {/* Slow-panning purple/cyan grid */}
+      <motion.div
+        className="absolute -inset-[100%] opacity-[0.28] dark:opacity-[0.34]"
+        style={{
+          backgroundImage:
+            "linear-gradient(rgba(124,58,237,0.14) 1px, transparent 1px), linear-gradient(90deg, rgba(6,182,212,0.12) 1px, transparent 1px)",
+          backgroundSize: "56px 56px",
+          maskImage: "radial-gradient(ellipse 70% 60% at 38% 48%, black 28%, transparent 75%)",
+          WebkitMaskImage: "radial-gradient(ellipse 70% 60% at 38% 48%, black 28%, transparent 75%)",
+        }}
+        animate={{ x: [0, 56], y: [0, 56] }}
+        transition={{ duration: 14, repeat: Infinity, ease: "linear" }}
+      />
+
+      {/* Counter-rotating concentric vault-dial rings (desktop) */}
+      <div className="absolute left-[28%] top-1/2 hidden -translate-x-1/2 -translate-y-1/2 opacity-[0.16] dark:opacity-[0.22] lg:block">
+        {[460, 340, 230].map((size, i) => (
+          <motion.div
+            key={size}
+            className="absolute rounded-full border"
+            style={{
+              width: size,
+              height: size,
+              left: -size / 2,
+              top: -size / 2,
+              borderColor: i === 1 ? "rgba(6,182,212,0.45)" : "rgba(124,58,237,0.45)",
+              borderStyle: i === 1 ? "dashed" : "solid",
+            }}
+            animate={{ rotate: i % 2 === 0 ? 360 : -360 }}
+            transition={{ duration: 42 + i * 18, repeat: Infinity, ease: "linear" }}
+          />
+        ))}
+      </div>
+
+      {/* Three drifting ambient glow orbs (cyan, purple, blue) */}
+      <motion.div
+        className="absolute h-[32rem] w-[32rem] rounded-full bg-forge-cyan/15 blur-[110px] dark:bg-forge-cyan/20"
+        style={{ top: "-12%", left: "-8%" }}
+        animate={{ x: [0, 90, 20, 0], y: [0, 50, 110, 0] }}
+        transition={{ duration: 26, repeat: Infinity, ease: "easeInOut" }}
+      />
+      <motion.div
+        className="absolute h-[28rem] w-[28rem] rounded-full bg-forge-purple/15 blur-[100px] dark:bg-forge-purple/20"
+        style={{ bottom: "-14%", right: "-6%" }}
+        animate={{ x: [0, -80, -20, 0], y: [0, -60, -120, 0] }}
+        transition={{ duration: 30, repeat: Infinity, ease: "easeInOut" }}
+      />
+      <motion.div
+        className="absolute h-[18rem] w-[18rem] rounded-full bg-forge-blue/15 blur-[90px]"
+        style={{ top: "55%", left: "44%" }}
+        animate={{ x: [0, -60, 40, 0], y: [0, 40, -50, 0], scale: [1, 1.15, 0.95, 1] }}
+        transition={{ duration: 22, repeat: Infinity, ease: "easeInOut" }}
+      />
+
+      {/* Rising ambient glints */}
+      {AUTH_RISERS.map((g, i) => (
+        <motion.span
+          key={i}
+          className="absolute rounded-full"
+          style={{
+            left: g.left,
+            bottom: -8,
+            width: g.size,
+            height: g.size,
+            backgroundColor: g.cyan ? "#06B6D4" : "#A78BFA",
+            boxShadow: g.cyan
+              ? "0 0 6px 1px rgba(6,182,212,0.55)"
+              : "0 0 6px 1px rgba(167,139,250,0.55)",
+          }}
+          animate={{ y: ["0vh", "-92vh"], opacity: [0, 0.85, 0.45, 0] }}
+          transition={{ duration: g.duration, delay: g.delay, repeat: Infinity, ease: "linear" }}
+        />
+      ))}
+
+      {/* Soft readability veil over the left marketing copy and right form */}
+      <div className="absolute inset-0 bg-gradient-to-r from-vault-bg/80 via-vault-bg/50 to-vault-bg/85" />
     </div>
   );
 }
