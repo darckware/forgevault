@@ -13,7 +13,7 @@ function StatusDot({ ok }: { ok: boolean | undefined }) {
   return (
     <span
       className={`inline-block h-2.5 w-2.5 rounded-full ${
-        ok === undefined ? "bg-slate-600" : ok ? "bg-vault-accent shadow-vault-glow" : "bg-vault-danger"
+        ok === undefined ? "bg-slate-600" : ok ? "bg-forge-cyan shadow-vault-glow" : "bg-vault-danger"
       }`}
     />
   );
@@ -41,16 +41,18 @@ function SystemHealthCard() {
         <Spinner />
       ) : stats ? (
         <>
-          <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+          <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
             {[
               { label: "Organizations", value: stats.organizationCount },
               { label: "Projects", value: stats.projectCount },
               { label: "Environments", value: stats.environmentCount },
               { label: "Secrets ativos", value: `${stats.activeSecretCount}/${stats.secretCount}` },
             ].map((item) => (
-              <div key={item.label} className="rounded-md bg-vault-ink/30 p-3">
-                <div className="text-2xl font-semibold text-vault-accent-bright">{item.value}</div>
-                <div className="text-xs text-slate-500">{item.label}</div>
+              <div key={item.label} className="min-w-0 rounded-lg border border-vault-surface-border/60 bg-vault-bg/70 p-3">
+                <div className="truncate font-heading text-xl font-semibold tabular-nums text-vault-accent-bright sm:text-2xl">
+                  {item.value}
+                </div>
+                <div className="truncate text-xs text-slate-500">{item.label}</div>
               </div>
             ))}
           </div>
@@ -96,19 +98,19 @@ function AgentActivityCard() {
             return (
               <div
                 key={serviceAccount.id}
-                className="flex items-center justify-between rounded-md bg-vault-ink/20 px-3 py-2"
+                className="flex flex-col gap-1.5 rounded-lg border border-vault-surface-border/50 bg-vault-bg/60 px-3 py-2 sm:flex-row sm:items-center sm:justify-between sm:gap-3"
               >
-                <div className="flex items-center gap-2">
+                <div className="flex min-w-0 items-center gap-2">
                   {active ? (
-                    <ShieldCheck className="h-4 w-4 text-vault-accent-bright" />
+                    <ShieldCheck className="h-4 w-4 shrink-0 text-vault-accent-bright" />
                   ) : (
-                    <ShieldOff className="h-4 w-4 text-slate-600" />
+                    <ShieldOff className="h-4 w-4 shrink-0 text-slate-600" />
                   )}
-                  <span className="text-sm text-slate-200">{serviceAccount.name}</span>
+                  <span className="truncate text-sm text-slate-200">{serviceAccount.name}</span>
                 </div>
-                <div className="flex items-center gap-2 text-xs text-slate-500">
+                <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 sm:shrink-0">
                   {lastAction && <Badge tone={active ? "success" : "neutral"}>{lastAction}</Badge>}
-                  <span>{lastSeenAt ? formatDateTime(lastSeenAt) : "sem atividade"}</span>
+                  <span className="whitespace-nowrap">{lastSeenAt ? formatDateTime(lastSeenAt) : "sem atividade"}</span>
                 </div>
               </div>
             );
@@ -139,14 +141,17 @@ function LiveActivityFeed() {
       ) : (
         <div className="flex flex-col gap-1.5">
           {data.items.map((item) => (
-            <div key={item.id} className="flex items-center justify-between border-b border-vault-surface-border/40 py-1.5 text-sm last:border-0">
-              <div className="flex items-center gap-2">
-                <Database className="h-3.5 w-3.5 text-slate-600" />
+            <div
+              key={item.id}
+              className="flex flex-col gap-1 border-b border-vault-surface-border/40 py-2 text-sm last:border-0 sm:flex-row sm:items-center sm:justify-between sm:gap-3"
+            >
+              <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+                <Database className="h-3.5 w-3.5 shrink-0 text-slate-600" />
                 <span className="font-mono text-xs text-vault-accent-bright">{item.action}</span>
                 <span className="text-xs text-slate-500">{item.resourceType}</span>
                 <MonoId value={item.resourceId} />
               </div>
-              <span className="text-xs text-slate-500">{formatDateTime(item.timestamp)}</span>
+              <span className="shrink-0 text-xs text-slate-500">{formatDateTime(item.timestamp)}</span>
             </div>
           ))}
         </div>

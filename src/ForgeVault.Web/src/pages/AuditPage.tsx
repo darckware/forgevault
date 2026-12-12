@@ -29,7 +29,7 @@ export function AuditPage() {
 
   return (
     <Card title="Audit Log">
-      <div className="mb-4 grid grid-cols-2 gap-3 md:grid-cols-4">
+      <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
         <Input label="Actor id" onChange={(e) => updateFilter("actorId", e.target.value)} />
         <Input label="Resource type" onChange={(e) => updateFilter("resourceType", e.target.value)} />
         <Input label="Resource id" onChange={(e) => updateFilter("resourceId", e.target.value)} />
@@ -70,7 +70,7 @@ export function AuditPage() {
             </div>
           )}
 
-          <div className="mt-4 flex items-center justify-between text-sm text-slate-400">
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-2 text-sm text-slate-400">
             <span>
               Page {page} of {totalPages} ({data.total} total)
             </span>

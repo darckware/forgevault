@@ -10,10 +10,14 @@ export interface CardProps {
 
 export function Card({ title, actions, children, className }: CardProps) {
   return (
-    <div className={cn("rounded-lg border border-vault-surface-border bg-vault-surface-dim/60 p-5", className)}>
+    <div className={cn("min-w-0 rounded-xl border border-vault-surface-border bg-vault-surface-dim p-4 sm:p-5", className)}>
       {(title || actions) && (
-        <div className="mb-4 flex items-center justify-between">
-          {title && <h2 className="text-sm font-semibold uppercase tracking-wide text-vault-accent-bright">{title}</h2>}
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+          {title && (
+            <h2 className="font-heading text-sm font-semibold uppercase tracking-wide text-vault-accent-bright">
+              {title}
+            </h2>
+          )}
           {actions}
         </div>
       )}

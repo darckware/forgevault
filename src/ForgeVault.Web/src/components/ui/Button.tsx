@@ -4,13 +4,13 @@ import { Loader2 } from "lucide-react";
 import { cn } from "@/lib/cn";
 
 const buttonStyles = cva(
-  "inline-flex items-center justify-center gap-2 rounded-md font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50",
+  "inline-flex items-center justify-center gap-2 rounded-lg font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50",
   {
     variants: {
       variant: {
-        primary: "bg-vault-accent text-vault-bg-deep hover:bg-vault-accent-bright hover:shadow-vault-glow",
+        primary: "bg-forge-purple text-white hover:bg-[#6D28D9] hover:shadow-vault-glow",
         secondary: "bg-vault-surface text-slate-100 border border-vault-surface-border hover:bg-vault-surface-dim",
-        ghost: "bg-transparent text-slate-300 hover:bg-vault-surface-dim/60",
+        ghost: "bg-transparent text-slate-300 hover:bg-vault-surface/60",
         danger: "bg-vault-danger text-white hover:bg-rose-600",
       },
       size: {

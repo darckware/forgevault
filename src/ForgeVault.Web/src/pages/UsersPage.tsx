@@ -142,7 +142,7 @@ export function UsersPage() {
         <form onSubmit={handleSubmit(onCreate)} className="flex flex-col gap-3">
           <Input label="Email" type="email" placeholder="dev@example.com" {...register("email")} error={errors.email?.message} />
           <Input label="Initial password" type="password" {...register("password")} error={errors.password?.message} />
-          <div className="flex gap-2">
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             <Input label="First name (optional)" {...register("firstName")} />
             <Input label="Last name (optional)" {...register("lastName")} />
           </div>

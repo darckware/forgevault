@@ -16,13 +16,13 @@ export interface TabsProps {
 export function Tabs({ tabs, activeId, onChange, children }: TabsProps) {
   return (
     <div>
-      <div className="mb-4 flex gap-1 border-b border-vault-surface-border">
+      <div className="mb-4 flex gap-1 overflow-x-auto border-b border-vault-surface-border">
         {tabs.map((tab) => (
           <button
             key={tab.id}
             onClick={() => onChange(tab.id)}
             className={cn(
-              "border-b-2 px-4 py-2 text-sm font-medium transition-colors",
+              "whitespace-nowrap border-b-2 px-4 py-2 text-sm font-medium transition-colors",
               activeId === tab.id
                 ? "border-vault-accent text-vault-accent-bright"
                 : "border-transparent text-slate-500 hover:text-slate-300",

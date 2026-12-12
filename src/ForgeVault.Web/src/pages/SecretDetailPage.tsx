@@ -111,8 +111,8 @@ export function SecretDetailPage() {
 
       <Card>
         <div className="flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <h1 className="font-mono text-lg text-vault-accent-bright">{secret.name}</h1>
+          <div className="min-w-0">
+            <h1 className="break-all font-mono text-lg text-vault-accent-bright">{secret.name}</h1>
             <p className="mt-1 text-sm text-slate-500">
               {SECRET_TYPE_LABELS[secret.type]}
               {secret.provider && ` · ${secret.provider}`} · version #{secret.currentVersion}
@@ -145,8 +145,8 @@ export function SecretDetailPage() {
                 without also handing it everything else in this Environment.
               </p>
 
-              <form onSubmit={onGrantAccess} className="flex items-end gap-2">
-                <div className="flex-1">
+              <form onSubmit={onGrantAccess} className="flex flex-col gap-2 sm:flex-row sm:items-end">
+                <div className="min-w-0 flex-1">
                   <Input
                     label="Identity id"
                     value={grantIdentityId}
@@ -154,7 +154,7 @@ export function SecretDetailPage() {
                     placeholder="paste a User or ServiceAccount id"
                   />
                 </div>
-                <Button type="submit" isLoading={grantAccess.isPending}>
+                <Button type="submit" isLoading={grantAccess.isPending} className="w-full sm:w-auto">
                   Grant access
                 </Button>
               </form>

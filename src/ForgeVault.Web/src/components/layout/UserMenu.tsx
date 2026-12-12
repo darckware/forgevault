@@ -182,7 +182,7 @@ function AccountModal({ onClose }: { onClose: () => void }) {
         </div>
 
         <div className="flex flex-col gap-2 rounded-md border border-vault-surface-border bg-vault-surface-dim/40 p-3">
-          <div className="flex gap-2">
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             <Input label="Nome" value={firstName} onChange={(e) => setFirstName(e.target.value)} />
             <Input label="Sobrenome" value={lastName} onChange={(e) => setLastName(e.target.value)} />
           </div>

@@ -6,7 +6,7 @@ import { z } from "zod";
 import { useLocation, useNavigate } from "react-router-dom";
 import { motion } from "framer-motion";
 import ReCAPTCHA from "react-google-recaptcha";
-import { ArrowLeft, Eye, EyeOff, KeyRound, Lock, ScrollText, ShieldCheck, Users } from "lucide-react";
+import { ArrowLeft, Eye, EyeOff, KeyRound, ShieldCheck, Users } from "lucide-react";
 import { Input } from "@/components/ui/Input";
 import { Button } from "@/components/ui/Button";
 import { ApiError } from "@/lib/api";
@@ -56,7 +56,7 @@ function OtpInput({ value, onChange, autoFocus }: { value: string; onChange: (va
   };
 
   return (
-    <div className="flex justify-center gap-2">
+    <div className="flex justify-center gap-1.5 sm:gap-2">
       {digits.map((digit, i) => (
         <input
           key={i}
@@ -72,105 +72,22 @@ function OtpInput({ value, onChange, autoFocus }: { value: string; onChange: (va
           onChange={(e) => setDigit(i, e.target.value)}
           onKeyDown={(e) => handleKeyDown(i, e)}
           onPaste={handlePaste}
-          className="h-12 w-10 rounded-md border border-vault-surface-border bg-vault-bg text-center font-mono text-lg text-slate-100 focus:border-vault-accent focus:outline-none focus:ring-1 focus:ring-vault-accent"
+          className="h-11 w-9 rounded-lg border border-vault-surface-border bg-vault-bg text-center font-mono text-lg text-slate-100 focus:border-forge-cyan focus:outline-none focus:ring-1 focus:ring-forge-cyan sm:h-12 sm:w-10"
         />
       ))}
     </div>
   );
 }
 
-/** Deterministic glint field (module-level so positions don't reshuffle on re-render) —
- * teal embers rising off the vault door, echoing ForgeHub's spark field but in ForgeVault's
- * own accent color, not amber. */
-const GLINTS = Array.from({ length: 16 }, (_, i) => ({
-  left: `${(i * 137.5) % 100}%`,
-  size: 1.5 + ((i * 7) % 4),
-  duration: 8 + ((i * 11) % 8),
-  delay: (i * 1.6) % 9,
-}));
-
-/** Full-viewport animated backdrop: a rotating vault-dial motif instead of ForgeHub's
- * pipeline DAG — three concentric rings turning at different speeds, like a safe's
- * combination dial, plus drifting teal glow orbs and rising glints. */
+/** Official ForgeVault v1.1 login backdrop (ForgeVault_Kit_Marketing_v1.1):
+ * decorative vector shield/lock artwork on desktop (lg:), solid canvas on mobile. */
 function VaultBackdrop() {
   return (
-    <div className="absolute inset-0 overflow-hidden" aria-hidden="true">
-      <div className="absolute inset-0 bg-vault-bg-deep" />
-
-      {/* Slow-panning grid, teal-tinted */}
-      <motion.div
-        className="absolute -inset-[100%] opacity-[0.3]"
-        style={{
-          backgroundImage:
-            "linear-gradient(rgba(45,212,191,0.12) 1px, transparent 1px), linear-gradient(90deg, rgba(45,212,191,0.12) 1px, transparent 1px)",
-          backgroundSize: "56px 56px",
-          maskImage: "radial-gradient(ellipse 70% 60% at 40% 45%, black 30%, transparent 75%)",
-          WebkitMaskImage: "radial-gradient(ellipse 70% 60% at 40% 45%, black 30%, transparent 75%)",
-        }}
-        animate={{ x: [0, 56], y: [0, 56] }}
-        transition={{ duration: 16, repeat: Infinity, ease: "linear" }}
-      />
-
-      {/* Rotating vault-dial rings, centered */}
-      <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 opacity-[0.14]">
-        {[420, 320, 220].map((size, i) => (
-          <motion.div
-            key={size}
-            className="absolute rounded-full border"
-            style={{
-              width: size,
-              height: size,
-              left: -size / 2,
-              top: -size / 2,
-              borderColor: "rgba(45,212,191,0.5)",
-              borderStyle: i === 1 ? "dashed" : "solid",
-            }}
-            animate={{ rotate: i % 2 === 0 ? 360 : -360 }}
-            transition={{ duration: 40 + i * 20, repeat: Infinity, ease: "linear" }}
-          />
-        ))}
-        <img src="/forgevault-icon.svg" alt="" className="absolute -left-16 -top-16 h-32 w-32" />
-      </div>
-
-      <motion.div
-        className="absolute h-[30rem] w-[30rem] rounded-full bg-vault-accent-dark/20 blur-[110px]"
-        style={{ top: "-10%", left: "-8%" }}
-        animate={{ x: [0, 90, 20, 0], y: [0, 50, 110, 0] }}
-        transition={{ duration: 26, repeat: Infinity, ease: "easeInOut" }}
-      />
-      <motion.div
-        className="absolute h-[26rem] w-[26rem] rounded-full bg-vault-surface/30 blur-[100px]"
-        style={{ bottom: "-14%", right: "-6%" }}
-        animate={{ x: [0, -80, -20, 0], y: [0, -60, -120, 0] }}
-        transition={{ duration: 30, repeat: Infinity, ease: "easeInOut" }}
-      />
-
-      {GLINTS.map((g, i) => (
-        <motion.span
-          key={i}
-          className="absolute rounded-full bg-vault-accent-bright"
-          style={{
-            left: g.left,
-            bottom: -8,
-            width: g.size,
-            height: g.size,
-            boxShadow: "0 0 6px 1px rgba(94,234,212,0.55)",
-          }}
-          animate={{ y: ["0vh", "-92vh"], opacity: [0, 0.9, 0] }}
-          transition={{ duration: g.duration, delay: g.delay, repeat: Infinity, ease: "linear" }}
-        />
-      ))}
-
-      <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,transparent_35%,rgba(2,6,23,0.85)_100%)]" />
+    <div className="pointer-events-none absolute inset-0 overflow-hidden bg-vault-bg" aria-hidden="true">
+      <div className="hidden h-full w-full bg-[url('/login-bg-light.svg')] bg-cover bg-center bg-no-repeat dark:bg-[url('/login-bg-dark.svg')] lg:block" />
     </div>
   );
 }
-
-const PILLARS = [
-  { icon: Lock, title: "Envelope encryption", text: "AES-256-GCM por versão, chave protegida por uma Master Key própria." },
-  { icon: Users, title: "RBAC hierárquico", text: "Organization → Project → Environment, com herança de permissão." },
-  { icon: ScrollText, title: "Auditoria completa", text: "Toda leitura e escrita fica registrada — nunca o valor do secret." },
-];
 
 export function LoginPage() {
   const navigate = useNavigate();
@@ -271,71 +188,46 @@ export function LoginPage() {
   };
 
   return (
-    <div className="relative min-h-screen text-slate-200">
+    <div className="relative min-h-dvh text-slate-200">
       <VaultBackdrop />
 
-      <div className="relative z-10 grid min-h-screen lg:grid-cols-[1.15fr_1fr]">
-        {/* Left: branding panel (desktop only) */}
+      <div className="relative z-10 grid min-h-dvh lg:grid-cols-[55%_45%]">
+        {/* Left: brand framing over the decorative SVG shield artwork (desktop only) */}
         <div className="hidden flex-col justify-between p-12 lg:flex">
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2.5">
             <img src="/forgevault-icon.svg" alt="ForgeVault" className="h-9 w-9" />
-            <span className="text-lg font-semibold tracking-tight text-slate-100">ForgeVault</span>
+            <span className="font-heading text-lg font-bold tracking-tight text-slate-100">
+              Forge<span className="text-vault-accent-bright">Vault</span>
+            </span>
           </div>
 
-          <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.6, ease: "easeOut" }}
-            className="max-w-lg"
-          >
-            <p className="mb-4 inline-flex items-center gap-2 rounded-full border border-vault-accent-dark/30 bg-vault-accent-dark/10 px-3 py-1 text-xs font-medium tracking-wide text-vault-accent-bright">
-              <span className="h-1.5 w-1.5 rounded-full bg-vault-accent" />
-              Security Plane do ecossistema Darckware
+          <div className="flex flex-col gap-2">
+            <p className="inline-flex w-fit items-center gap-2 rounded-full border border-forge-purple/35 bg-forge-purple/10 px-3 py-1 text-xs font-medium tracking-wide text-vault-accent-bright">
+              <span className="h-1.5 w-1.5 rounded-full bg-forge-cyan" />
+              SECURE CREDENTIALS & SECRETS
             </p>
-            <h1 className="text-4xl font-semibold leading-tight tracking-tight text-slate-100">
-              O cofre central de credenciais para humanos, agentes e serviços.
-            </h1>
-
-            <div className="mt-10 flex flex-col gap-6">
-              {PILLARS.map((p, i) => (
-                <motion.div
-                  key={p.title}
-                  initial={{ opacity: 0, x: -16 }}
-                  animate={{ opacity: 1, x: 0 }}
-                  transition={{ duration: 0.5, delay: 0.2 + i * 0.12 }}
-                  className="flex items-start gap-4"
-                >
-                  <div className="rounded-lg border border-vault-surface-border bg-white/[0.04] p-2.5">
-                    <p.icon className="h-5 w-5 text-vault-accent-bright" />
-                  </div>
-                  <div>
-                    <p className="font-medium text-slate-100">{p.title}</p>
-                    <p className="text-sm text-slate-400">{p.text}</p>
-                  </div>
-                </motion.div>
-              ))}
-            </div>
-          </motion.div>
-
-          <p className="font-mono text-xs text-slate-500">
-            ForgeVault · API v1 · organization → project → environment → secret
-          </p>
+            <p className="font-mono text-xs text-slate-500">
+              ForgeVault · API v1 · organization → project → environment → secret
+            </p>
+          </div>
         </div>
 
         {/* Right: sign-in panel */}
-        <div className="flex items-center justify-center p-6 lg:border-l lg:border-vault-surface-border lg:bg-black/30 lg:backdrop-blur-md">
+        <div className="flex items-center justify-center p-6">
           <motion.div
             initial={{ opacity: 0, y: 16 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.5, ease: "easeOut" }}
+            transition={{ duration: 0.4, ease: "easeOut" }}
             className="w-full max-w-sm"
           >
             <div className="mb-8 flex flex-col items-center gap-2 lg:hidden">
-              <img src="/forgevault-icon.svg" alt="ForgeVault" className="h-14 w-14 drop-shadow-[0_0_18px_rgba(45,212,191,0.45)]" />
-              <span className="text-xl font-semibold tracking-tight text-slate-100">ForgeVault</span>
+              <img src="/forgevault-icon.svg" alt="ForgeVault" className="h-14 w-14" />
+              <span className="font-heading text-xl font-bold tracking-tight text-slate-100">
+                Forge<span className="text-vault-accent-bright">Vault</span>
+              </span>
             </div>
 
-            <div className="rounded-xl border border-vault-surface-border bg-vault-surface-dim/60 p-8 shadow-2xl shadow-black/40 backdrop-blur-xl">
+            <div className="rounded-xl border border-vault-surface-border bg-vault-surface-dim p-6 shadow-2xl shadow-black/30 sm:p-8">
               {step === "credentials" ? (
                 <>
                   <div className="mb-6">

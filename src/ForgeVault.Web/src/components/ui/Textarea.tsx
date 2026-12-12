@@ -20,8 +20,8 @@ export const Textarea = forwardRef<HTMLTextAreaElement, TextareaProps>(
           id={textareaId}
           rows={rows}
           className={cn(
-            "rounded-md border border-vault-surface-border bg-vault-bg px-3 py-2 font-mono text-sm text-slate-100",
-            "placeholder:font-sans placeholder:text-slate-600 focus:border-vault-accent focus:outline-none focus:ring-1 focus:ring-vault-accent",
+            "rounded-lg border border-vault-surface-border bg-vault-bg px-3 py-2 font-mono text-sm text-slate-100",
+            "placeholder:font-sans placeholder:text-slate-600 focus:border-forge-cyan focus:outline-none focus:ring-1 focus:ring-forge-cyan",
             error && "border-vault-danger focus:border-vault-danger focus:ring-vault-danger",
             className,
           )}

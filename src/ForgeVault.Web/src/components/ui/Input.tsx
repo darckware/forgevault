@@ -32,10 +32,10 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(
             ref={ref}
             id={inputId}
             className={cn(
-              "w-full rounded-md border border-vault-surface-border bg-vault-bg px-3 py-2 text-sm text-slate-100",
+              "w-full rounded-lg border border-vault-surface-border bg-vault-bg px-3 py-2 text-sm text-slate-100",
               leadingIcon && "pl-9",
               trailingElement && "pr-9",
-              "placeholder:text-slate-600 focus:border-vault-accent focus:outline-none focus:ring-1 focus:ring-vault-accent",
+              "placeholder:text-slate-600 focus:border-forge-cyan focus:outline-none focus:ring-1 focus:ring-forge-cyan",
               error && "border-vault-danger focus:border-vault-danger focus:ring-vault-danger",
               className,
             )}

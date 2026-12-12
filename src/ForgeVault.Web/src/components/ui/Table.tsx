@@ -33,7 +33,7 @@ export function Table<T extends object>({
         <thead>
           <tr className="border-b border-vault-surface-border text-xs uppercase tracking-wide text-slate-500">
             {columns.map((col) => (
-              <th key={col.key} className="px-3 py-2 font-medium">
+              <th key={col.key} className="whitespace-nowrap px-3 py-2 font-medium">
                 {col.header}
               </th>
             ))}

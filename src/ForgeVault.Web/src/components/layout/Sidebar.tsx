@@ -11,6 +11,7 @@ import {
   ScrollText,
   ShieldCheck,
   Users,
+  X,
 } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { UserMenu } from "@/components/layout/UserMenu";
@@ -50,25 +51,34 @@ const NAV_SECTIONS = [
   },
 ];
 
-export function Sidebar() {
+export interface SidebarProps {
+  mobile?: boolean;
+  onClose?: () => void;
+}
+
+export function Sidebar({ mobile = false, onClose }: SidebarProps) {
   // Same convention as ForgeHub's Sidebar (localStorage-persisted icon-rail toggle), applied
   // to this sidebar's own shape — full-width labeled sections collapse to an icon-only rail.
-  const [collapsed, setCollapsed] = useState(() => localStorage.getItem(COLLAPSE_STORAGE_KEY) === "1");
+  // In the mobile slide-over drawer, always render expanded with labels.
+  const [collapsedPref, setCollapsedPref] = useState(() => localStorage.getItem(COLLAPSE_STORAGE_KEY) === "1");
+  const collapsed = mobile ? false : collapsedPref;
 
   useEffect(() => {
-    localStorage.setItem(COLLAPSE_STORAGE_KEY, collapsed ? "1" : "0");
-  }, [collapsed]);
+    if (!mobile) {
+      localStorage.setItem(COLLAPSE_STORAGE_KEY, collapsedPref ? "1" : "0");
+    }
+  }, [collapsedPref, mobile]);
 
   return (
     <aside
       className={cn(
-        "flex h-screen shrink-0 flex-col border-r border-vault-surface-border bg-vault-bg-deep transition-[width] duration-150",
-        collapsed ? "w-16" : "w-56",
+        "flex h-full shrink-0 flex-col border-r border-vault-surface-border bg-vault-bg-deep transition-[width] duration-150",
+        mobile ? "w-full" : collapsed ? "w-16" : "w-56",
       )}
     >
       <div
         className={cn(
-          "flex h-16 items-center border-b border-vault-surface-border",
+          "flex h-14 shrink-0 items-center border-b border-vault-surface-border md:h-16",
           collapsed ? "justify-center px-2" : "justify-between px-4",
         )}
       >
@@ -78,7 +88,7 @@ export function Sidebar() {
           // collapsed logo button.
           <button
             type="button"
-            onClick={() => setCollapsed(false)}
+            onClick={() => setCollapsedPref(false)}
             aria-label="Expand sidebar"
             className="group relative flex h-10 w-10 items-center justify-center rounded-md hover:bg-vault-surface-dim/60"
           >
@@ -92,22 +102,36 @@ export function Sidebar() {
           <>
             <div className="flex min-w-0 items-center gap-2">
               <img src="/forgevault-icon.svg" alt="ForgeVault" className="h-7 w-7 shrink-0" />
-              <span className="truncate text-sm font-semibold tracking-wide text-slate-100">ForgeVault</span>
+              <span className="truncate font-heading text-sm font-bold tracking-wide text-slate-100">
+                Forge<span className="text-vault-accent-bright">Vault</span>
+              </span>
             </div>
-            <button
-              type="button"
-              onClick={() => setCollapsed(true)}
-              aria-label="Collapse sidebar"
-              title="Collapse sidebar"
-              className="rounded-md p-1.5 text-slate-400 transition-colors hover:bg-vault-surface-dim/60 hover:text-slate-200"
-            >
-              <PanelLeftClose className="h-4 w-4" />
-            </button>
+            {mobile ? (
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Close navigation menu"
+                title="Close navigation menu"
+                className="rounded-md p-1.5 text-slate-400 transition-colors hover:bg-vault-surface-dim/60 hover:text-slate-200"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setCollapsedPref(true)}
+                aria-label="Collapse sidebar"
+                title="Collapse sidebar"
+                className="rounded-md p-1.5 text-slate-400 transition-colors hover:bg-vault-surface-dim/60 hover:text-slate-200"
+              >
+                <PanelLeftClose className="h-4 w-4" />
+              </button>
+            )}
           </>
         )}
       </div>
 
-      <nav className="flex flex-1 flex-col gap-4 overflow-y-auto px-2">
+      <nav className="flex flex-1 flex-col gap-4 overflow-y-auto px-2 py-3">
         {NAV_SECTIONS.map((section) => (
           <div key={section.label} className="flex flex-col gap-1">
             {!collapsed && <p className="px-3 text-[10px] font-semibold uppercase tracking-wider text-slate-500">{section.label}</p>}
@@ -115,19 +139,20 @@ export function Sidebar() {
               <NavLink
                 key={to}
                 to={to}
+                onClick={mobile ? onClose : undefined}
                 title={collapsed ? label : undefined}
                 className={({ isActive }) =>
                   cn(
-                    "flex items-center gap-2 rounded-md px-3 py-2 text-sm transition-colors",
+                    "flex items-center gap-2 rounded-lg px-3 py-2 text-sm transition-colors",
                     collapsed && "justify-center px-2",
                     isActive
-                      ? "bg-vault-surface-dim text-vault-accent-bright"
-                      : "text-slate-400 hover:bg-vault-surface-dim/50 hover:text-slate-200",
+                      ? "bg-vault-surface font-medium text-vault-accent-bright"
+                      : "text-slate-400 hover:bg-vault-surface/50 hover:text-slate-200",
                   )
                 }
               >
                 <Icon className="h-4 w-4 shrink-0" />
-                {!collapsed && label}
+                {!collapsed && <span className="truncate">{label}</span>}
               </NavLink>
             ))}
           </div>

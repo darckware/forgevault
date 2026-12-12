@@ -5,12 +5,20 @@ export default {
   theme: {
     extend: {
       colors: {
-        // Every vault-* token and the built-in `slate` scale resolve through a CSS
-        // variable (index.css: :root = light, .dark = dark) so the app-wide light/dark
-        // toggle (src/lib/theme.tsx) doesn't require touching every call site — only the
-        // variable definitions differ per theme. `rgb(var(--x) / <alpha-value>)` is the
-        // documented Tailwind v3 pattern for keeping opacity modifiers (bg-vault-ink/40)
-        // working with a variable-backed color.
+        // ForgeVault v1.1 official brand tokens (ForgeVault_Kit_Marketing_v1.1)
+        forge: {
+          cyan: "#06B6D4",
+          blue: "#2563EB",
+          purple: "#7C3AED",
+          gold: "#FBBF24",
+          dark: "#0B1020",
+          surface: "#111827",
+          light: "#F8FAFC",
+          accent: "#EDE9FE",
+        },
+        // Semantic vault-* tokens and the built-in `slate` scale resolve through CSS
+        // custom properties (index.css: :root = light, .dark = dark) so light/dark theme
+        // switching works uniformly across all call sites.
         "vault-bg": {
           DEFAULT: "rgb(var(--vault-bg) / <alpha-value>)",
           deep: "rgb(var(--vault-bg-deep) / <alpha-value>)",
@@ -39,10 +47,12 @@ export default {
         },
       },
       fontFamily: {
+        sans: ['"Inter"', "system-ui", "-apple-system", "sans-serif"],
+        heading: ['"Space Grotesk"', '"Inter"', "system-ui", "sans-serif"],
         mono: ['"JetBrains Mono"', "ui-monospace", "SFMono-Regular", "monospace"],
       },
       boxShadow: {
-        "vault-glow": "0 0 0 1px rgba(45,212,191,0.25), 0 0 24px rgba(45,212,191,0.15)",
+        "vault-glow": "0 0 0 1px rgba(124,58,237,0.35), 0 0 24px rgba(6,182,212,0.18)",
       },
     },
   },

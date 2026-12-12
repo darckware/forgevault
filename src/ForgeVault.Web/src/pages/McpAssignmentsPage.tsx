@@ -54,9 +54,9 @@ export function McpAssignmentsPage() {
             e.preventDefault();
             setActiveLookupId(lookupId);
           }}
-          className="mb-4 flex items-end gap-2"
+          className="mb-4 flex flex-col gap-2 sm:flex-row sm:items-end"
         >
-          <div className="flex-1">
+          <div className="min-w-0 flex-1">
             <Input
               id="mcp-assignment-lookup-identity-id"
               label="Identity id"
@@ -65,7 +65,9 @@ export function McpAssignmentsPage() {
               placeholder="paste a GUID"
             />
           </div>
-          <Button type="submit">Load</Button>
+          <Button type="submit" className="w-full sm:w-auto">
+            Load
+          </Button>
         </form>
 
         {!activeLookupId ? (

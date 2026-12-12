@@ -29,16 +29,22 @@ export function MonoId({ value, label, truncate = true, copyable = true, classNa
   };
 
   return (
-    <span className={cn("inline-flex items-center gap-1.5", className)}>
+    <span className={cn("inline-flex max-w-full flex-wrap items-center gap-1.5", className)}>
       {label && <span className="text-xs text-slate-500">{label}</span>}
-      <span title={value} className="rounded bg-vault-ink/40 px-1.5 py-0.5 font-mono text-xs text-vault-accent-bright">
+      <span
+        title={value}
+        className={cn(
+          "rounded bg-vault-surface px-1.5 py-0.5 font-mono text-xs text-vault-accent-bright dark:bg-vault-ink/60",
+          !truncate && "break-all",
+        )}
+      >
         {display}
       </span>
       {copyable && (
         <button
           type="button"
           onClick={handleCopy}
-          className="text-slate-500 hover:text-vault-accent-bright"
+          className="shrink-0 text-slate-500 hover:text-vault-accent-bright"
           aria-label="Copy"
         >
           {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
