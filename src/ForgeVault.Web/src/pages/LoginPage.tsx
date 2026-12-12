@@ -11,6 +11,7 @@ import { Input } from "@/components/ui/Input";
 import { Button } from "@/components/ui/Button";
 import { BrandLogo } from "@/components/layout/BrandLogo";
 import { ApiError } from "@/lib/api";
+import { useTheme } from "@/lib/theme";
 import { useLogin } from "@/hooks/useAuth";
 import { getRememberMe, setRememberMe } from "@/stores/authStore";
 
@@ -188,6 +189,7 @@ const PILLARS = [
 export function LoginPage() {
   const navigate = useNavigate();
   const location = useLocation();
+  const { resolvedTheme } = useTheme();
   const rawFrom = (location.state as { from?: { pathname: string } } | null)?.from?.pathname;
   const from = typeof rawFrom === "string" && rawFrom.startsWith("/") && !rawFrom.startsWith("//") ? rawFrom : "/overview";
 
@@ -395,13 +397,18 @@ export function LoginPage() {
 
                     {RECAPTCHA_SITE_KEY && (
                       <div className="flex justify-center">
-                        <ReCAPTCHA
-                          ref={recaptchaRef}
-                          sitekey={RECAPTCHA_SITE_KEY}
-                          theme="dark"
-                          onChange={(token) => setRecaptchaToken(token)}
-                          onExpired={() => setRecaptchaToken(null)}
-                        />
+                        <div className="h-[74px] w-[300px] overflow-hidden rounded-lg border border-vault-surface-border [color-scheme:light]">
+                          <div className="-ml-[1px] -mt-[1px]">
+                            <ReCAPTCHA
+                              key={resolvedTheme}
+                              ref={recaptchaRef}
+                              sitekey={RECAPTCHA_SITE_KEY}
+                              theme={resolvedTheme}
+                              onChange={(token) => setRecaptchaToken(token)}
+                              onExpired={() => setRecaptchaToken(null)}
+                            />
+                          </div>
+                        </div>
                       </div>
                     )}
 
