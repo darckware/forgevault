@@ -12,8 +12,8 @@ public sealed class UserConfiguration : IEntityTypeConfiguration<User>
 
         builder.HasKey(u => u.Id);
 
-        builder.Property(u => u.Email).IsRequired().HasMaxLength(320);
-        builder.HasIndex(u => u.Email).IsUnique();
+        builder.Property(u => u.Email).HasMaxLength(320);
+        builder.HasIndex(u => u.Email).IsUnique().HasFilter("email IS NOT NULL");
 
         builder.Property(u => u.PasswordHash).IsRequired().HasMaxLength(512);
         builder.Property(u => u.MfaEnabled).IsRequired().HasDefaultValue(false);
@@ -29,6 +29,11 @@ public sealed class UserConfiguration : IEntityTypeConfiguration<User>
         builder.Property(u => u.FirstName).HasMaxLength(255);
         builder.Property(u => u.LastName).HasMaxLength(255);
         builder.Property(u => u.IsAdmin).IsRequired().HasDefaultValue(false);
+        builder.Property(u => u.AccessProfile)
+            .IsRequired()
+            .HasConversion<string>()
+            .HasMaxLength(32)
+            .HasDefaultValue(UserAccessProfile.User);
 
         builder.Property(u => u.CreatedAt).IsRequired();
         builder.Property(u => u.UpdatedAt).IsRequired();

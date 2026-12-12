@@ -1,10 +1,17 @@
 namespace ForgeVault.Domain.Entities;
 
+public enum UserAccessProfile
+{
+    User,
+    Admin,
+    Agent,
+}
+
 // docs/modules/02_IDENTITY_AND_AUTHENTICATION.md §4.
 public sealed class User
 {
     public Guid Id { get; set; }
-    public required string Email { get; set; }
+    public string? Email { get; set; }
 
     // Never the raw password — see ForgeVault.Infrastructure.Auth.Pbkdf2PasswordHasher.
     public required string PasswordHash { get; set; }
@@ -40,6 +47,7 @@ public sealed class User
     // RoleAssignment/IPermissionChecker, same as any other identity. Keeping a real global
     // superuser bypass out of a secrets manager was a deliberate call, not an oversight.
     public bool IsAdmin { get; set; }
+    public UserAccessProfile AccessProfile { get; set; } = UserAccessProfile.User;
 
     // The TOTP secret, envelope-encrypted with the same crypto module as Secret values
     // (docs/modules/02_IDENTITY_AND_AUTHENTICATION.md §4: "criptografado como um secret,

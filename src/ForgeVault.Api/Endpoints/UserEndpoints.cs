@@ -34,30 +34,56 @@ public static class UserEndpoints
                 return Results.Forbid();
             }
 
-            if (request.Password.Length < 8)
+            var email = string.IsNullOrWhiteSpace(request.Email) ? null : request.Email.Trim();
+            var username = string.IsNullOrWhiteSpace(request.Username) ? null : request.Username.Trim();
+
+            if (email is null && username is null)
+            {
+                return Results.Json(new ErrorResponse("email_or_username_required"), statusCode: StatusCodes.Status400BadRequest);
+            }
+
+            if (string.IsNullOrEmpty(request.Password) || request.Password.Length < 8)
             {
                 return Results.Json(new ErrorResponse("password_too_short"), statusCode: StatusCodes.Status400BadRequest);
             }
 
-            if (await db.Users.AnyAsync(u => u.Email == request.Email, ct))
+            if (email is not null && await db.Users.AnyAsync(u => u.Email == email, ct))
             {
                 return Results.Conflict(new ErrorResponse("email_taken"));
             }
 
-            if (request.Username is { Length: > 0 } && await db.Users.AnyAsync(u => u.Username == request.Username, ct))
+            if (username is not null && await db.Users.AnyAsync(u => u.Username == username, ct))
             {
                 return Results.Conflict(new ErrorResponse("username_taken"));
+            }
+
+            var profile = request.AccessProfile ?? UserAccessProfile.User;
+            ResourceScope? assignmentScope = null;
+            if (request.OrganizationId is { } orgId)
+            {
+                assignmentScope = await RoleAssignmentScopeResolver.ResolveAsync(db, RoleScopeType.Organization, orgId, ct);
+                if (assignmentScope is null)
+                {
+                    return Results.NotFound(new ErrorResponse("organization_not_found"));
+                }
+
+                if (!await permissions.HasPermissionAsync(callerId, Permission.RoleAssignmentWrite, assignmentScope, ct))
+                {
+                    return Results.Forbid();
+                }
             }
 
             var now = DateTimeOffset.UtcNow;
             var newUser = new User
             {
                 Id = Guid.NewGuid(),
-                Email = request.Email,
+                Email = email,
                 PasswordHash = passwordHasher.Hash(request.Password),
-                Username = request.Username is { Length: > 0 } ? request.Username : null,
-                FirstName = request.FirstName is { Length: > 0 } ? request.FirstName : null,
-                LastName = request.LastName is { Length: > 0 } ? request.LastName : null,
+                Username = username,
+                FirstName = string.IsNullOrWhiteSpace(request.FirstName) ? null : request.FirstName.Trim(),
+                LastName = string.IsNullOrWhiteSpace(request.LastName) ? null : request.LastName.Trim(),
+                AccessProfile = profile,
+                IsAdmin = profile == UserAccessProfile.Admin,
                 IsActive = true,
                 CreatedAt = now,
                 UpdatedAt = now,
@@ -65,6 +91,23 @@ public static class UserEndpoints
 
             db.Users.Add(newUser);
             db.AuditLogs.Add(AuditLogFactory.Create(callerId, user.GetActorType(), "USER_CREATED", "user", newUser.Id, http.TraceIdentifier));
+
+            if (request.OrganizationId is { } grantedOrgId && assignmentScope is not null)
+            {
+                var assignment = new RoleAssignment
+                {
+                    Id = Guid.NewGuid(),
+                    IdentityId = newUser.Id,
+                    Role = MapProfileToRole(profile),
+                    ScopeType = RoleScopeType.Organization,
+                    ScopeId = grantedOrgId,
+                    CreatedAt = now,
+                };
+                db.RoleAssignments.Add(assignment);
+                db.AuditLogs.Add(AuditLogFactory.Create(
+                    callerId, user.GetActorType(), "ACCESS_GRANTED", "role_assignment", assignment.Id, http.TraceIdentifier));
+            }
+
             await db.SaveChangesAsync(ct);
 
             return Results.Created($"/api/v1/users/{newUser.Id}", ToResponse(newUser));
@@ -78,7 +121,7 @@ public static class UserEndpoints
                 return Results.Forbid();
             }
 
-            var users = await db.Users.OrderBy(u => u.Email).ToListAsync(ct);
+            var users = await db.Users.OrderBy(u => u.Email ?? u.Username).ToListAsync(ct);
             return Results.Ok(users.Select(ToResponse));
         });
 
@@ -117,7 +160,12 @@ public static class UserEndpoints
 
             if (request.Username is not null)
             {
-                var normalized = request.Username.Length == 0 ? null : request.Username;
+                var normalized = string.IsNullOrWhiteSpace(request.Username) ? null : request.Username.Trim();
+                if (normalized is null && target.Email is null)
+                {
+                    return Results.Json(new ErrorResponse("email_or_username_required"), statusCode: StatusCodes.Status400BadRequest);
+                }
+
                 if (normalized is not null && await db.Users.AnyAsync(u => u.Id != id && u.Username == normalized, ct))
                 {
                     return Results.Conflict(new ErrorResponse("username_taken"));
@@ -136,9 +184,17 @@ public static class UserEndpoints
                 target.LastName = request.LastName.Length == 0 ? null : request.LastName;
             }
 
-            if (request.IsAdmin is { } isAdmin && target.IsAdmin != isAdmin)
+            if (request.AccessProfile is { } newProfile && target.AccessProfile != newProfile)
+            {
+                target.AccessProfile = newProfile;
+                target.IsAdmin = newProfile == UserAccessProfile.Admin;
+                db.AuditLogs.Add(AuditLogFactory.Create(
+                    callerId, user.GetActorType(), "USER_PROFILE_UPDATED", "user", target.Id, http.TraceIdentifier));
+            }
+            else if (request.IsAdmin is { } isAdmin && target.IsAdmin != isAdmin)
             {
                 target.IsAdmin = isAdmin;
+                target.AccessProfile = isAdmin ? UserAccessProfile.Admin : UserAccessProfile.User;
                 db.AuditLogs.Add(AuditLogFactory.Create(
                     callerId, user.GetActorType(), isAdmin ? "USER_ADMIN_BADGE_GRANTED" : "USER_ADMIN_BADGE_REVOKED", "user", target.Id, http.TraceIdentifier));
             }
@@ -289,17 +345,36 @@ public static class UserEndpoints
         return true;
     }
 
+    private static Role MapProfileToRole(UserAccessProfile profile) => profile switch
+    {
+        UserAccessProfile.Admin => Role.Admin,
+        UserAccessProfile.Agent => Role.Agent,
+        _ => Role.ReadOnly,
+    };
+
     private static UserResponse ToResponse(User user) => new(
         user.Id, user.Email, user.MfaEnabled, user.IsActive,
-        user.Username, user.FirstName, user.LastName, user.AvatarDataUrl, user.IsAdmin,
+        user.Username, user.FirstName, user.LastName, user.AvatarDataUrl, user.IsAdmin, user.AccessProfile,
         user.CreatedAt);
 }
 
-public sealed record CreateUserRequest(string Email, string Password, string? Username = null, string? FirstName = null, string? LastName = null);
+public sealed record CreateUserRequest(
+    string? Email,
+    string Password,
+    string? Username = null,
+    string? FirstName = null,
+    string? LastName = null,
+    UserAccessProfile? AccessProfile = null,
+    Guid? OrganizationId = null);
 
-public sealed record UpdateUserRequest(string? Username, string? FirstName, string? LastName, bool? IsAdmin);
+public sealed record UpdateUserRequest(
+    string? Username,
+    string? FirstName,
+    string? LastName,
+    bool? IsAdmin,
+    UserAccessProfile? AccessProfile = null);
 
 public sealed record UserResponse(
-    Guid Id, string Email, bool MfaEnabled, bool IsActive,
-    string? Username, string? FirstName, string? LastName, string? AvatarDataUrl, bool IsAdmin,
+    Guid Id, string? Email, bool MfaEnabled, bool IsActive,
+    string? Username, string? FirstName, string? LastName, string? AvatarDataUrl, bool IsAdmin, UserAccessProfile AccessProfile,
     DateTimeOffset CreatedAt);

@@ -715,6 +715,14 @@ namespace ForgeVault.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<string>("AccessProfile")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasDefaultValue("User")
+                        .HasColumnName("access_profile");
+
                     b.Property<string>("AvatarDataUrl")
                         .HasColumnType("text")
                         .HasColumnName("avatar_data_url");
@@ -724,7 +732,6 @@ namespace ForgeVault.Infrastructure.Persistence.Migrations
                         .HasColumnName("created_at");
 
                     b.Property<string>("Email")
-                        .IsRequired()
                         .HasMaxLength(320)
                         .HasColumnType("character varying(320)")
                         .HasColumnName("email");
@@ -798,7 +805,8 @@ namespace ForgeVault.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("Email")
                         .IsUnique()
-                        .HasDatabaseName("ix_users_email");
+                        .HasDatabaseName("ix_users_email")
+                        .HasFilter("email IS NOT NULL");
 
                     b.HasIndex("Username")
                         .IsUnique()

@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiDelete, apiGet, apiPatch, apiPost } from "@/lib/api";
-import type { UserResponse } from "@/types/api";
+import type { UserAccessProfile, UserResponse } from "@/types/api";
 
 export function useUsers() {
   return useQuery({
@@ -12,8 +12,15 @@ export function useUsers() {
 export function useCreateUser() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (payload: { email: string; password: string; username?: string; firstName?: string; lastName?: string }) =>
-      apiPost<UserResponse>("/api/v1/users", payload),
+    mutationFn: (payload: {
+      email?: string;
+      password: string;
+      username?: string;
+      firstName?: string;
+      lastName?: string;
+      accessProfile?: UserAccessProfile;
+      organizationId?: string;
+    }) => apiPost<UserResponse>("/api/v1/users", payload),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["users"] }),
   });
 }
@@ -32,8 +39,17 @@ export function useSetUserActive() {
 export function useUpdateUser() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, ...payload }: { id: string; username?: string; firstName?: string; lastName?: string; isAdmin?: boolean }) =>
-      apiPatch<UserResponse>(`/api/v1/users/${id}`, payload),
+    mutationFn: ({
+      id,
+      ...payload
+    }: {
+      id: string;
+      username?: string;
+      firstName?: string;
+      lastName?: string;
+      isAdmin?: boolean;
+      accessProfile?: UserAccessProfile;
+    }) => apiPatch<UserResponse>(`/api/v1/users/${id}`, payload),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["users"] }),
   });
 }

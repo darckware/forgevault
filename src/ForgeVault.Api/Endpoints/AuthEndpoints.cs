@@ -162,7 +162,7 @@ public static class AuthEndpoints
     };
 
     private static MeResponse ToMeResponse(ForgeVault.Domain.Entities.User user) => new(
-        user.Id.ToString(), user.Email, user.MfaEnabled, user.Username, user.FirstName, user.LastName, user.AvatarDataUrl, user.IsAdmin);
+        user.Id.ToString(), user.Email, user.MfaEnabled, user.Username, user.FirstName, user.LastName, user.AvatarDataUrl, user.IsAdmin, user.AccessProfile);
 }
 
 // Email is still the wire field name for backward compatibility, but its value is passed
@@ -191,8 +191,8 @@ public sealed record ErrorResponse(string Error);
 public sealed record MfaRequiredErrorResponse(string Error, string MfaChallengeToken);
 
 public sealed record MeResponse(
-    string Id, string Email, bool MfaEnabled,
-    string? Username, string? FirstName, string? LastName, string? AvatarDataUrl, bool IsAdmin);
+    string Id, string? Email, bool MfaEnabled,
+    string? Username, string? FirstName, string? LastName, string? AvatarDataUrl, bool IsAdmin, ForgeVault.Domain.Entities.UserAccessProfile AccessProfile);
 
 public sealed record UpdateMeRequest(string? FirstName, string? LastName, string? AvatarDataUrl);
 

@@ -30,6 +30,12 @@ public sealed class AuthService(
     // accidentally match every unenrolled account.
     public async Task<AuthOutcome> LoginAsync(string emailOrUsername, string password, string? mfaCode, CancellationToken ct)
     {
+        if (string.IsNullOrWhiteSpace(emailOrUsername))
+        {
+            logger.LogInformation("Login failed: empty identifier.");
+            return new AuthFailure("invalid_credentials");
+        }
+
         var user = await db.Users.SingleOrDefaultAsync(u => u.Email == emailOrUsername || u.Username == emailOrUsername, ct);
 
         // Same failure reason regardless of whether the email exists or the password is
@@ -211,7 +217,8 @@ public sealed class AuthService(
         var base32Secret = Base32.Encode(secret);
         CryptographicOperations.ZeroMemory(secret);
 
-        var otpAuthUri = $"otpauth://totp/ForgeVault:{Uri.EscapeDataString(user.Email)}?secret={base32Secret}&issuer=ForgeVault";
+        var accountLabel = user.Email ?? user.Username ?? user.Id.ToString();
+        var otpAuthUri = $"otpauth://totp/ForgeVault:{Uri.EscapeDataString(accountLabel)}?secret={base32Secret}&issuer=ForgeVault";
         return new MfaEnrollment(base32Secret, otpAuthUri);
     }
 
@@ -328,14 +335,17 @@ public sealed class AuthService(
         // mfa_enabled/mfa_verified back ForgeVault.Api.Authorization.MfaAuthorizationHandler:
         // MFA is only ever required of accounts that actually enrolled (mfa_enabled), and
         // even then only once this specific session proved a code (mfa_verified).
-        Claim[] claims =
+        List<Claim> claims =
         [
             new(JwtRegisteredClaimNames.Sub, user.Id.ToString()),
-            new(JwtRegisteredClaimNames.Email, user.Email),
             new(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString()),
             new("mfa_enabled", user.MfaEnabled ? "true" : "false"),
             new("mfa_verified", mfaVerified ? "true" : "false"),
         ];
+        if (!string.IsNullOrWhiteSpace(user.Email))
+        {
+            claims.Add(new(JwtRegisteredClaimNames.Email, user.Email));
+        }
 
         var token = new JwtSecurityToken(
             issuer: options.Issuer,

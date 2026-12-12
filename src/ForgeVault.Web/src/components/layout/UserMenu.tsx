@@ -39,7 +39,7 @@ const THEME_OPTIONS = [
 
 function displayName(me: MeResponse): string {
   const full = [me.firstName, me.lastName].filter(Boolean).join(" ");
-  return full.length > 0 ? full : me.email;
+  return full.length > 0 ? full : (me.email ?? me.username ?? me.id);
 }
 
 // Shared between the sidebar trigger and the account modal — an uploaded photo, or the
@@ -176,7 +176,7 @@ function AccountModal({ onClose }: { onClose: () => void }) {
                 </span>
               )}
             </p>
-            <p className="truncate text-xs text-slate-500">{me?.email}</p>
+            {me?.email && <p className="truncate text-xs text-slate-500">{me.email}</p>}
             {me && <MonoId label="ID" value={me.id} />}
           </div>
         </div>

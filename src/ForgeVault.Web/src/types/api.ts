@@ -57,15 +57,18 @@ export interface LoginResponse {
   expiresAt: string;
 }
 
+export type UserAccessProfile = "User" | "Admin" | "Agent";
+
 export interface MeResponse {
   id: string;
-  email: string;
+  email: string | null;
   mfaEnabled: boolean;
   username: string | null;
   firstName: string | null;
   lastName: string | null;
   avatarDataUrl: string | null;
   isAdmin: boolean;
+  accessProfile: UserAccessProfile;
 }
 
 export interface MfaEnrollResponse {
@@ -209,7 +212,7 @@ export interface SystemVersionResponse {
 // --- Users (M13 admin, M15 profile fields) ---
 export interface UserResponse {
   id: string;
-  email: string;
+  email: string | null;
   mfaEnabled: boolean;
   isActive: boolean;
   username: string | null;
@@ -217,6 +220,7 @@ export interface UserResponse {
   lastName: string | null;
   avatarDataUrl: string | null;
   isAdmin: boolean;
+  accessProfile: UserAccessProfile;
   createdAt: string;
 }
 
