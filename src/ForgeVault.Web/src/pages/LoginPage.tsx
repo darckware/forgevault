@@ -1,12 +1,26 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ClipboardEvent, KeyboardEvent } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { useLocation, useNavigate } from "react-router-dom";
-import { motion } from "framer-motion";
+import { AnimatePresence, motion } from "framer-motion";
 import ReCAPTCHA from "react-google-recaptcha";
-import { AlertCircle, ArrowLeft, Eye, EyeOff, KeyRound, Lock, ScrollText, ShieldCheck, Users } from "lucide-react";
+import {
+  AlertCircle,
+  ArrowLeft,
+  CheckCircle2,
+  Database,
+  Eye,
+  EyeOff,
+  Fingerprint,
+  KeyRound,
+  Lock,
+  ScrollText,
+  Shield,
+  ShieldCheck,
+  Users,
+} from "lucide-react";
 import { Input } from "@/components/ui/Input";
 import { Button } from "@/components/ui/Button";
 import { BrandLogo } from "@/components/layout/BrandLogo";
@@ -116,6 +130,200 @@ const AUTH_RISERS = Array.from({ length: 16 }, (_, i) => ({
   cyan: i % 2 === 0,
 }));
 
+const CRYPTO_STREAMS = [
+  { left: "6%", label: "AES-256-GCM", duration: 19, delay: 0 },
+  { left: "18%", label: "0x9F4A·DEK", duration: 23, delay: 4.5 },
+  { left: "31%", label: "ARGON2ID", duration: 21, delay: 2 },
+  { left: "43%", label: "JWT·HS256", duration: 25, delay: 7 },
+  { left: "12%", label: "TOTP·SHA1", duration: 22, delay: 10 },
+  { left: "37%", label: "HMAC·TAG", duration: 20, delay: 13 },
+];
+
+const SECURITY_STAGES = [
+  {
+    id: "data",
+    pill: "Dados",
+    icon: Database,
+    title: "Criptografia de Dados",
+    protocol: "AES-256-GCM · Envelope DEK",
+    inputLabel: "DATABASE_URL",
+    inputPreview: "postgres://prod-db:5432/vault",
+    outputLabel: "CIPHERTEXT + AUTH TAG",
+    outputPreview: "enc:v4:9f4a81c2e7b0...4d8e·GCM",
+    status: "DEK protegida pela Master Key",
+    accent: "text-forge-cyan",
+    badgeBg: "border-forge-cyan/35 bg-forge-cyan/10 text-forge-cyan",
+  },
+  {
+    id: "password",
+    pill: "Senha",
+    icon: Fingerprint,
+    title: "Proteção de Senhas",
+    protocol: "Argon2id · Salt único + MFA",
+    inputLabel: "CREDENCIAL DE ACESSO",
+    inputPreview: "••••••••••••••••••••••••••••",
+    outputLabel: "HASH DERIVADO + TOTP",
+    outputPreview: "$argon2id$v=19$m=65536$t=3$...",
+    status: "Zero senha em texto puro",
+    accent: "text-vault-accent-bright",
+    badgeBg: "border-forge-purple/40 bg-forge-purple/15 text-vault-accent-bright",
+  },
+  {
+    id: "token",
+    pill: "Token",
+    icon: KeyRound,
+    title: "Emissão de Tokens",
+    protocol: "Scoped Lease · RBAC + Audit",
+    inputLabel: "TOKEN DE SERVIÇO / JWT",
+    inputPreview: "fv_sa_8b2d••••••••••••9xK2",
+    outputLabel: "ASSINATURA + ESCOPO ATIVO",
+    outputPreview: "sub:agent · scope:env · ttl:15m",
+    status: "Revogação instantânea auditada",
+    accent: "text-emerald-400",
+    badgeBg: "border-emerald-500/35 bg-emerald-500/10 text-emerald-400",
+  },
+] as const;
+
+/** Continuous zero-trust security pipeline card illustrating live protection of Data, Passwords, and Tokens. */
+function SecurityPipelineShowcase() {
+  const [stageIndex, setStageIndex] = useState(0);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      setStageIndex((prev) => (prev + 1) % SECURITY_STAGES.length);
+    }, 3600);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const stage = SECURITY_STAGES[stageIndex];
+  const StageIcon = stage.icon;
+
+  return (
+    <div className="mt-7 overflow-hidden rounded-xl border border-vault-surface-border/90 bg-vault-surface-dim/85 p-4 shadow-xl shadow-black/25 backdrop-blur-md">
+      {/* Header row with stage selector pills */}
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <span className="relative flex h-2 w-2">
+            <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-forge-cyan opacity-75" />
+            <span className="relative inline-flex h-2 w-2 rounded-full bg-forge-cyan" />
+          </span>
+          <span className="font-mono text-[11px] font-medium uppercase tracking-wider text-slate-400">
+            Zero-Trust Pipeline
+          </span>
+        </div>
+
+        <div className="flex items-center gap-1">
+          {SECURITY_STAGES.map((item, idx) => (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => setStageIndex(idx)}
+              className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium transition-colors ${
+                idx === stageIndex
+                  ? "border border-forge-cyan/40 bg-forge-cyan/15 text-forge-cyan"
+                  : "border border-transparent text-slate-500 hover:text-slate-300"
+              }`}
+            >
+              {item.pill}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Animated data -> shield -> sealed output flow */}
+      <div className="relative mt-3.5 grid grid-cols-[1fr_auto_1fr] items-center gap-3">
+        {/* Left node: incoming secret / password / token */}
+        <AnimatePresence mode="wait">
+          <motion.div
+            key={`in-${stage.id}`}
+            initial={{ opacity: 0, x: -10 }}
+            animate={{ opacity: 1, x: 0 }}
+            exit={{ opacity: 0, x: 8 }}
+            transition={{ duration: 0.35 }}
+            className="min-w-0 rounded-lg border border-vault-surface-border/80 bg-vault-bg/80 px-3 py-2"
+          >
+            <p className="truncate font-mono text-[10px] uppercase tracking-wider text-slate-500">{stage.inputLabel}</p>
+            <p className="mt-1 truncate font-mono text-xs text-slate-200">{stage.inputPreview}</p>
+          </motion.div>
+        </AnimatePresence>
+
+        {/* Center animated cryptographic shield core with traveling packets */}
+        <div className="relative flex items-center justify-center px-1">
+          <div className="relative flex h-12 w-12 items-center justify-center">
+            {/* Soft rotating ring */}
+            <motion.div
+              className="absolute inset-0 rounded-full border border-dashed border-forge-cyan/50"
+              animate={{ rotate: 360 }}
+              transition={{ duration: 10, repeat: Infinity, ease: "linear" }}
+            />
+            {/* Breathing shield halo */}
+            <motion.div
+              className="absolute inset-1 rounded-full bg-forge-purple/25 blur-sm"
+              animate={{ scale: [0.9, 1.2, 0.9], opacity: [0.45, 0.9, 0.45] }}
+              transition={{ duration: 2.2, repeat: Infinity, ease: "easeInOut" }}
+            />
+            <div className="relative flex h-9 w-9 items-center justify-center rounded-full border border-forge-purple/50 bg-vault-bg shadow-inner">
+              <StageIcon className={`h-4 w-4 ${stage.accent}`} />
+            </div>
+          </div>
+
+          {/* Traveling packet left -> right */}
+          <motion.span
+            className="pointer-events-none absolute left-0 top-1/2 h-1.5 w-1.5 -translate-y-1/2 rounded-full bg-forge-cyan shadow-[0_0_8px_2px_rgba(6,182,212,0.8)]"
+            animate={{ x: [-18, 56], opacity: [0, 1, 1, 0] }}
+            transition={{ duration: 1.8, repeat: Infinity, ease: "easeInOut" }}
+          />
+        </div>
+
+        {/* Right node: encrypted / hashed / signed output */}
+        <AnimatePresence mode="wait">
+          <motion.div
+            key={`out-${stage.id}`}
+            initial={{ opacity: 0, x: 10 }}
+            animate={{ opacity: 1, x: 0 }}
+            exit={{ opacity: 0, x: -8 }}
+            transition={{ duration: 0.35 }}
+            className="relative min-w-0 overflow-hidden rounded-lg border border-forge-purple/35 bg-vault-bg/90 px-3 py-2"
+          >
+            {/* Subtle laser scan sweep */}
+            <motion.div
+              className="pointer-events-none absolute inset-y-0 w-10 bg-gradient-to-r from-transparent via-forge-cyan/15 to-transparent"
+              animate={{ x: ["-40%", "260%"] }}
+              transition={{ duration: 2.4, repeat: Infinity, ease: "linear" }}
+            />
+            <p className="truncate font-mono text-[10px] uppercase tracking-wider text-slate-500">{stage.outputLabel}</p>
+            <p className={`mt-1 truncate font-mono text-xs ${stage.accent}`}>{stage.outputPreview}</p>
+          </motion.div>
+        </AnimatePresence>
+      </div>
+
+      {/* Footer status bar + animated progress */}
+      <div className="mt-3 flex items-center justify-between gap-2 text-[11px]">
+        <div className="flex items-center gap-1.5 text-slate-300">
+          <Shield className="h-3.5 w-3.5 text-vault-accent-bright" />
+          <span className="font-medium">{stage.title}</span>
+          <span className="text-slate-500">·</span>
+          <span className="font-mono text-[10px] text-slate-400">{stage.protocol}</span>
+        </div>
+        <span className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-medium ${stage.badgeBg}`}>
+          <CheckCircle2 className="h-3 w-3" />
+          {stage.status}
+        </span>
+      </div>
+
+      <div className="mt-2.5 h-0.5 w-full overflow-hidden rounded-full bg-vault-surface-border/60">
+        <motion.div
+          key={`bar-${stage.id}`}
+          className="h-full bg-gradient-to-r from-forge-purple via-forge-cyan to-emerald-400"
+          initial={{ width: "0%" }}
+          animate={{ width: "100%" }}
+          transition={{ duration: 3.6, ease: "linear" }}
+        />
+      </div>
+    </div>
+  );
+}
+
 /** Official ForgeVault v1.1 login backdrop with continuous ambient motion (matching ForgeRouter):
  * softly veiled vector shield/lock artwork + panning grid + drifting brand orbs +
  * counter-rotating vault-dial rings + rising glints on desktop; clean subtle canvas on mobile. */
@@ -139,8 +347,8 @@ function VaultBackdrop() {
         transition={{ duration: 14, repeat: Infinity, ease: "linear" }}
       />
 
-      {/* Counter-rotating concentric vault-dial rings (desktop) */}
-      <div className="absolute left-[28%] top-1/2 hidden -translate-x-1/2 -translate-y-1/2 opacity-[0.16] dark:opacity-[0.22] lg:block">
+      {/* Counter-rotating concentric vault-dial rings + security pulse wave (desktop) */}
+      <div className="absolute left-[28%] top-1/2 hidden -translate-x-1/2 -translate-y-1/2 opacity-[0.18] dark:opacity-[0.24] lg:block">
         {[460, 340, 230].map((size, i) => (
           <motion.div
             key={size}
@@ -156,6 +364,28 @@ function VaultBackdrop() {
             animate={{ rotate: i % 2 === 0 ? 360 : -360 }}
             transition={{ duration: 42 + i * 18, repeat: Infinity, ease: "linear" }}
           />
+        ))}
+        {/* Soft expanding encryption radar pulse */}
+        <motion.div
+          className="absolute rounded-full border border-forge-cyan/50"
+          style={{ width: 220, height: 220, left: -110, top: -110 }}
+          animate={{ scale: [0.6, 2.3], opacity: [0.55, 0] }}
+          transition={{ duration: 4.5, repeat: Infinity, ease: "easeOut" }}
+        />
+      </div>
+
+      {/* Subtle floating cryptographic protocol tokens (desktop) */}
+      <div className="hidden lg:block">
+        {CRYPTO_STREAMS.map((s) => (
+          <motion.span
+            key={s.label}
+            className="absolute font-mono text-[10px] tracking-widest text-forge-cyan/25 dark:text-forge-cyan/20"
+            style={{ left: s.left, bottom: -24 }}
+            animate={{ y: ["0vh", "-96vh"], opacity: [0, 0.55, 0.35, 0] }}
+            transition={{ duration: s.duration, delay: s.delay, repeat: Infinity, ease: "linear" }}
+          >
+            {s.label}
+          </motion.span>
         ))}
       </div>
 
@@ -332,7 +562,7 @@ export function LoginPage() {
               O cofre central de credenciais para humanos, agentes e serviços.
             </h1>
 
-            <div className="mt-8 flex flex-col gap-5 xl:mt-10 xl:gap-6">
+            <div className="mt-7 flex flex-col gap-4 xl:mt-8 xl:gap-5">
               {PILLARS.map((p, i) => (
                 <motion.div
                   key={p.title}
@@ -351,6 +581,8 @@ export function LoginPage() {
                 </motion.div>
               ))}
             </div>
+
+            <SecurityPipelineShowcase />
           </motion.div>
 
           <p className="font-mono text-xs text-slate-500">
