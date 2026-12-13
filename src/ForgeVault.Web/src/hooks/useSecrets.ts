@@ -10,6 +10,13 @@ export function useSecrets(environmentId: string | undefined) {
   });
 }
 
+export function useAllSecrets() {
+  return useQuery({
+    queryKey: ["secrets", "all"],
+    queryFn: () => apiGet<SecretResponse[]>("/api/v1/secrets"),
+  });
+}
+
 export function useSecret(id: string | undefined) {
   return useQuery({
     queryKey: ["secrets", id],

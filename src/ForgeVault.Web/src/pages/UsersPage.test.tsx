@@ -7,6 +7,7 @@ import { UsersPage } from "./UsersPage";
 const mockCreateMutateAsync = vi.fn();
 const mockUpdateMutateAsync = vi.fn();
 const mockResetPasswordMutateAsync = vi.fn();
+const mockChangeMyPasswordMutateAsync = vi.fn();
 
 vi.mock("@/hooks/useUsers", () => ({
   useUsers: () => ({
@@ -56,6 +57,7 @@ vi.mock("@/hooks/useOrganizations", () => ({
 
 vi.mock("@/hooks/useAuth", () => ({
   useMe: () => ({ data: { id: "u-1" } }),
+  useChangeMyPassword: () => ({ mutateAsync: mockChangeMyPasswordMutateAsync, isPending: false }),
 }));
 
 function renderPage() {
@@ -186,6 +188,28 @@ describe("UsersPage main-area create, edit, and password reset", () => {
 
     await waitFor(() => {
       expect(screen.getByText(newPwd)).toBeInTheDocument();
+    });
+  });
+
+  it("allows own account to change password manually or via 32-char generator", async () => {
+    mockChangeMyPasswordMutateAsync.mockResolvedValueOnce({ changed: true });
+
+    renderPage();
+    fireEvent.click(screen.getByRole("button", { name: "Alterar minha senha de Marcelo Admin" }));
+
+    expect(screen.getByText("Alterar minha senha — Marcelo Admin")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Informar senha manualmente" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Gerar senha aleatória \(32 caracteres\)/i })).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText("Senha atual"), { target: { value: "old-pass-123" } });
+    fireEvent.change(screen.getByLabelText("Nova senha"), { target: { value: "my-custom-pass-99" } });
+    fireEvent.click(screen.getByRole("button", { name: /Salvar nova senha/i }));
+
+    await waitFor(() => {
+      expect(mockChangeMyPasswordMutateAsync).toHaveBeenCalledWith({
+        currentPassword: "old-pass-123",
+        newPassword: "my-custom-pass-99",
+      });
     });
   });
 

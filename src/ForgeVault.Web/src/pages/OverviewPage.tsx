@@ -1,7 +1,10 @@
-import { useEffect, useState } from "react";
-import { Activity, AlertTriangle, Database, ShieldCheck, ShieldOff } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { Link } from "react-router-dom";
+import { Activity, AlertTriangle, ArrowUpRight, Database, KeyRound, Search, ShieldCheck, ShieldOff } from "lucide-react";
 import { Card } from "@/components/ui/Card";
 import { Badge } from "@/components/ui/Badge";
+import { Button } from "@/components/ui/Button";
+import { Input } from "@/components/ui/Input";
 import { MonoId } from "@/components/ui/MonoId";
 import { Pagination } from "@/components/ui/Pagination";
 import { Spinner } from "@/components/ui/Spinner";
@@ -10,6 +13,7 @@ import { formatDateTime } from "@/lib/format";
 import { useHealthLive, useHealthReady, useSystemStats } from "@/hooks/useSystemStats";
 import { isRecentlyActive, useAgentActivity } from "@/hooks/useAgentActivity";
 import { useAudit } from "@/hooks/useAudit";
+import { useAllSecrets } from "@/hooks/useSecrets";
 
 function StatusDot({ ok }: { ok: boolean | undefined }) {
   return (
@@ -82,6 +86,113 @@ function SystemHealthCard() {
 
 const AGENTS_PAGE_SIZE = 6;
 const RECENT_ACTIVITY_PAGE_SIZE = 8;
+const QUICK_SECRETS_PAGE_SIZE = 6;
+
+function QuickSecretsCard() {
+  const { data: secrets, isLoading } = useAllSecrets();
+  const [search, setSearch] = useState("");
+  const [page, setPage] = useState(1);
+
+  const filtered = useMemo(() => {
+    if (!secrets) return [];
+    const q = search.trim().toLowerCase();
+    if (!q) return secrets;
+    return secrets.filter(
+      (s) =>
+        s.name.toLowerCase().includes(q) ||
+        (s.provider?.toLowerCase().includes(q) ?? false) ||
+        s.type.toLowerCase().includes(q),
+    );
+  }, [secrets, search]);
+
+  const totalPages = Math.max(1, Math.ceil(filtered.length / QUICK_SECRETS_PAGE_SIZE));
+  const safePage = Math.min(page, totalPages);
+
+  useEffect(() => {
+    if (page > totalPages) {
+      setPage(totalPages);
+    }
+  }, [page, totalPages]);
+
+  const visible = filtered.slice((safePage - 1) * QUICK_SECRETS_PAGE_SIZE, safePage * QUICK_SECRETS_PAGE_SIZE);
+
+  return (
+    <Card
+      title="Acesso rápido às credenciais"
+      actions={
+        <Link to="/organizations">
+          <Button variant="secondary" size="sm">
+            Gerenciar estrutura
+            <ArrowUpRight className="h-3.5 w-3.5" />
+          </Button>
+        </Link>
+      }
+    >
+      <p className="mb-3 text-xs text-slate-500">
+        Credenciais acessíveis pela sua conta. Clique em uma credencial para visualizar, copiar, rotacionar ou revogar com auditoria.
+      </p>
+
+      {secrets && secrets.length > 0 && (
+        <div className="mb-3 max-w-sm">
+          <Input
+            label="Buscar credencial"
+            placeholder="Nome, provedor ou tipo..."
+            leadingIcon={<Search className="h-4 w-4" />}
+            value={search}
+            onChange={(e) => {
+              setSearch(e.target.value);
+              setPage(1);
+            }}
+          />
+        </div>
+      )}
+
+      {isLoading ? (
+        <Spinner />
+      ) : !secrets || secrets.length === 0 ? (
+        <EmptyState message="Nenhuma credencial cadastrada ainda. Crie uma Organization, Project e Environment para armazenar suas credenciais." />
+      ) : filtered.length === 0 ? (
+        <EmptyState message="Nenhuma credencial corresponde à busca." />
+      ) : (
+        <>
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            {visible.map((s) => (
+              <Link
+                key={s.id}
+                to={`/secrets/${s.id}`}
+                className="group flex items-center justify-between gap-3 rounded-lg border border-vault-surface-border/60 bg-vault-bg/70 px-3.5 py-2.5 transition-colors hover:border-forge-cyan/50 hover:bg-vault-surface/50"
+              >
+                <div className="flex min-w-0 items-center gap-2.5">
+                  <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-vault-surface-border bg-vault-surface-dim text-vault-accent-bright">
+                    <KeyRound className="h-4 w-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="truncate font-mono text-sm font-medium text-slate-100 group-hover:text-forge-cyan">
+                      {s.name}
+                    </p>
+                    <p className="truncate text-xs text-slate-500">
+                      {[s.provider, s.type, `v${s.currentVersion}`].filter(Boolean).join(" · ")}
+                    </p>
+                  </div>
+                </div>
+                <div className="flex shrink-0 items-center gap-2">
+                  <Badge tone={s.status === "Active" ? "success" : "danger"}>{s.status}</Badge>
+                  <ArrowUpRight className="h-4 w-4 text-slate-500 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-forge-cyan" />
+                </div>
+              </Link>
+            ))}
+          </div>
+          <Pagination
+            page={safePage}
+            pageSize={QUICK_SECRETS_PAGE_SIZE}
+            total={filtered.length}
+            onPageChange={setPage}
+          />
+        </>
+      )}
+    </Card>
+  );
+}
 
 function AgentActivityCard() {
   const { activities, isLoading } = useAgentActivity();
@@ -198,6 +309,7 @@ export function OverviewPage() {
   return (
     <div className="flex flex-col gap-6">
       <SystemHealthCard />
+      <QuickSecretsCard />
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         <AgentActivityCard />
         <LiveActivityFeed />

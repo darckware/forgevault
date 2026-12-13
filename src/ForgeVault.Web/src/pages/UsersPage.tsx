@@ -38,7 +38,7 @@ import {
   useUsers,
 } from "@/hooks/useUsers";
 import { useOrganizations } from "@/hooks/useOrganizations";
-import { useMe } from "@/hooks/useAuth";
+import { useChangeMyPassword, useMe } from "@/hooks/useAuth";
 import { ApiError } from "@/lib/api";
 import type { UserAccessProfile, UserResponse } from "@/types/api";
 
@@ -137,6 +137,7 @@ export function UsersPage() {
   const setActive = useSetUserActive();
   const updateUser = useUpdateUser();
   const resetUserPassword = useResetUserPassword();
+  const changeMyPassword = useChangeMyPassword();
   const deleteUser = useDeleteUser();
 
   const [view, setView] = useState<ActiveView>({ kind: "list" });
@@ -147,6 +148,8 @@ export function UsersPage() {
 
   const [showPassword, setShowPassword] = useState(true);
   const [copiedPassword, setCopiedPassword] = useState(false);
+  const [passwordMode, setPasswordMode] = useState<"manual" | "generated">("generated");
+  const [currentPasswordValue, setCurrentPasswordValue] = useState("");
   const [resetPasswordValue, setResetPasswordValue] = useState("");
 
   const [initialPassword] = useState(() => generateStrongPassword());
@@ -222,8 +225,13 @@ export function UsersPage() {
     setNotice(null);
     setOneTimePassword(null);
     setCopiedPassword(false);
-    setShowPassword(true);
-    setResetPasswordValue(generateStrongPassword());
+    setCurrentPasswordValue("");
+    const profile = target.accessProfile ?? (target.isAdmin ? "Admin" : "User");
+    const isSelf = target.id === me?.id;
+    const defaultMode: "manual" | "generated" = profile === "Agent" && !isSelf ? "generated" : "manual";
+    setPasswordMode(defaultMode);
+    setShowPassword(defaultMode === "generated");
+    setResetPasswordValue(defaultMode === "generated" ? generateStrongPassword() : "");
     setView({ kind: "reset-password", user: target });
   };
 
@@ -280,20 +288,41 @@ export function UsersPage() {
     e.preventDefault();
     if (view.kind !== "reset-password") return;
     setServerError(null);
+    const isSelf = view.user.id === me?.id;
+    if (isSelf && !currentPasswordValue) {
+      setServerError("Informe sua senha atual para confirmar a alteração.");
+      return;
+    }
     if (resetPasswordValue.length < 8) {
       setServerError("A nova senha precisa ter no mínimo 8 caracteres.");
       return;
     }
     try {
-      await resetUserPassword.mutateAsync({ id: view.user.id, newPassword: resetPasswordValue });
       const label = userLabel(view.user);
-      setNotice(`Senha de "${label}" revogada e redefinida. Todas as sessões ativas foram desconectadas.`);
-      setOneTimePassword({ label, password: resetPasswordValue, action: "Nova senha gerada" });
+      if (isSelf) {
+        await changeMyPassword.mutateAsync({
+          currentPassword: currentPasswordValue,
+          newPassword: resetPasswordValue,
+        });
+        setNotice("Sua senha foi atualizada com sucesso (armazenada com hash irreversível).");
+        if (passwordMode === "generated") {
+          setOneTimePassword({ label, password: resetPasswordValue, action: "Nova senha gerada e salva" });
+        }
+      } else {
+        await resetUserPassword.mutateAsync({ id: view.user.id, newPassword: resetPasswordValue });
+        setNotice(`Senha de "${label}" revogada e redefinida. Todas as sessões ativas foram desconectadas.`);
+        setOneTimePassword({ label, password: resetPasswordValue, action: "Nova senha gerada e salva" });
+      }
+      setCurrentPasswordValue("");
       setResetPasswordValue("");
       setCopiedBanner(false);
       setView({ kind: "list" });
     } catch (err) {
-      setServerError(err instanceof ApiError ? (err.body?.error ?? err.message) : "Failed to reset password");
+      if (err instanceof ApiError && err.body?.error === "invalid_credentials") {
+        setServerError("Senha atual incorreta.");
+      } else {
+        setServerError(err instanceof ApiError ? (err.body?.error ?? err.message) : "Failed to reset password");
+      }
     }
   };
 
@@ -466,12 +495,10 @@ export function UsersPage() {
               <Save className="h-4 w-4" />
               Salvar alterações
             </Button>
-            {view.user.id !== me?.id && (
-              <Button type="button" variant="secondary" onClick={() => openResetPasswordView(view.user)}>
-                <KeyRound className="h-4 w-4" />
-                Revogar e gerar nova senha
-              </Button>
-            )}
+            <Button type="button" variant="secondary" onClick={() => openResetPasswordView(view.user)}>
+              <KeyRound className="h-4 w-4" />
+              {view.user.id === me?.id ? "Alterar minha senha" : "Revogar e gerar nova senha"}
+            </Button>
             <Button type="button" variant="ghost" onClick={() => setView({ kind: "list" })} disabled={updateUser.isPending}>
               Cancelar
             </Button>
@@ -482,9 +509,18 @@ export function UsersPage() {
   }
 
   if (view.kind === "reset-password") {
+    const isSelf = view.user.id === me?.id;
+    const targetProfile = view.user.accessProfile ?? (view.user.isAdmin ? "Admin" : "User");
+    const allowManualChoice = isSelf || targetProfile !== "Agent";
+    const isSubmitting = isSelf ? changeMyPassword.isPending : resetUserPassword.isPending;
+
     return (
       <Card
-        title={`Revogar e gerar nova senha — ${userLabel(view.user)}`}
+        title={
+          isSelf
+            ? `Alterar minha senha — ${userLabel(view.user)}`
+            : `Revogar e gerar nova senha — ${userLabel(view.user)}`
+        }
         actions={
           <Button type="button" variant="ghost" size="sm" onClick={() => setView({ kind: "list" })}>
             <ArrowLeft className="h-4 w-4" />
@@ -493,20 +529,71 @@ export function UsersPage() {
         }
       >
         <form onSubmit={onResetPassword} className="flex max-w-2xl flex-col gap-4">
-          <p className="rounded-lg border border-vault-warning/40 bg-vault-warning/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-200">
-            Senhas são armazenadas com hash irreversível (PBKDF2) e nunca podem ser recuperadas. Ao confirmar, a senha
-            anterior é revogada, todas as sessões ativas deste usuário são desconectadas e esta nova senha passa a valer
-            imediatamente.
+          <p className="rounded-lg border border-vault-warning/40 bg-vault-warning/10 px-3 py-2 text-xs leading-relaxed text-amber-800 dark:text-amber-200">
+            Senhas são armazenadas com hash irreversível e nunca podem ser recuperadas.{" "}
+            {isSelf ? (
+              <>Você pode informar a senha que preferir ou gerar uma senha forte de 32 caracteres.</>
+            ) : (
+              <>
+                <strong className="font-semibold">A senha abaixo ainda não foi salva</strong> — ela só passa a valer
+                quando você clicar em <strong>&ldquo;Revogar senha anterior e salvar nova&rdquo;</strong> (todas as
+                sessões ativas deste usuário serão desconectadas).
+              </>
+            )}
           </p>
+
+          {isSelf && (
+            <Input
+              label="Senha atual"
+              type="password"
+              autoComplete="current-password"
+              placeholder="Digite sua senha atual"
+              value={currentPasswordValue}
+              onChange={(e) => setCurrentPasswordValue(e.target.value)}
+            />
+          )}
+
+          {allowManualChoice && (
+            <div className="flex flex-wrap gap-2">
+              <Button
+                type="button"
+                size="sm"
+                variant={passwordMode === "manual" ? "primary" : "secondary"}
+                onClick={() => {
+                  setPasswordMode("manual");
+                  setResetPasswordValue("");
+                  setShowPassword(false);
+                  setCopiedPassword(false);
+                }}
+              >
+                Informar senha manualmente
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant={passwordMode === "generated" ? "primary" : "secondary"}
+                onClick={() => {
+                  setPasswordMode("generated");
+                  setResetPasswordValue(generateStrongPassword());
+                  setShowPassword(true);
+                  setCopiedPassword(false);
+                }}
+              >
+                <RefreshCw className="h-3.5 w-3.5" />
+                Gerar senha aleatória (32 caracteres)
+              </Button>
+            </div>
+          )}
 
           <div className="flex flex-col gap-2">
             <Input
-              label="Nova senha (32 caracteres)"
+              label={passwordMode === "generated" ? "Nova senha (32 caracteres)" : "Nova senha"}
               type={showPassword ? "text" : "password"}
               autoComplete="new-password"
+              placeholder={passwordMode === "manual" ? "Digite a nova senha (mínimo 8 caracteres)" : undefined}
               value={resetPasswordValue}
               onChange={(e) => setResetPasswordValue(e.target.value)}
-              className="pr-16 font-mono text-xs"
+              className={passwordMode === "generated" ? "pr-16 font-mono text-xs" : "pr-16"}
               trailingElement={
                 <div className="flex items-center gap-1.5">
                   <button
@@ -530,29 +617,36 @@ export function UsersPage() {
                 </div>
               }
             />
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              onClick={() => {
-                setResetPasswordValue(generateStrongPassword());
-                setCopiedPassword(false);
-              }}
-              className="w-fit"
-            >
-              <RefreshCw className="h-3.5 w-3.5" />
-              Gerar outra senha (32 caracteres)
-            </Button>
+            {passwordMode === "generated" && (
+              <>
+                <p className="text-xs text-amber-400/90">
+                  Ainda não salva — clique no botão abaixo para aplicar esta senha.
+                </p>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => {
+                    setResetPasswordValue(generateStrongPassword());
+                    setCopiedPassword(false);
+                  }}
+                  className="w-fit"
+                >
+                  <RefreshCw className="h-3.5 w-3.5" />
+                  Gerar outra senha (32 caracteres)
+                </Button>
+              </>
+            )}
           </div>
 
           {serverError && <p role="alert" className="text-sm text-vault-danger">{serverError}</p>}
 
           <div className="flex flex-wrap items-center gap-2 pt-2">
-            <Button type="submit" variant="danger" isLoading={resetUserPassword.isPending}>
+            <Button type="submit" variant={isSelf ? "primary" : "danger"} isLoading={isSubmitting}>
               <KeyRound className="h-4 w-4" />
-              Revogar senha anterior e salvar nova
+              {isSelf ? "Salvar nova senha" : "Revogar senha anterior e salvar nova"}
             </Button>
-            <Button type="button" variant="ghost" onClick={() => setView({ kind: "list" })} disabled={resetUserPassword.isPending}>
+            <Button type="button" variant="ghost" onClick={() => setView({ kind: "list" })} disabled={isSubmitting}>
               Cancelar
             </Button>
           </div>
@@ -670,17 +764,19 @@ export function UsersPage() {
                     >
                       <Pencil className="h-4 w-4" />
                     </button>
+                    <button
+                      type="button"
+                      onClick={() => openResetPasswordView(u)}
+                      className="rounded-md p-1.5 text-slate-400 transition-colors hover:bg-vault-surface/60 hover:text-amber-400"
+                      aria-label={
+                        u.id === me?.id ? `Alterar minha senha de ${label}` : `Revogar e gerar nova senha de ${label}`
+                      }
+                      title={u.id === me?.id ? "Alterar minha senha" : "Revogar e gerar nova senha"}
+                    >
+                      <KeyRound className="h-4 w-4" />
+                    </button>
                     {u.id !== me?.id && (
                       <>
-                        <button
-                          type="button"
-                          onClick={() => openResetPasswordView(u)}
-                          className="rounded-md p-1.5 text-slate-400 transition-colors hover:bg-vault-surface/60 hover:text-amber-400"
-                          aria-label={`Revogar e gerar nova senha de ${label}`}
-                          title="Revogar e gerar nova senha"
-                        >
-                          <KeyRound className="h-4 w-4" />
-                        </button>
                         <button
                           type="button"
                           disabled={setActive.isPending}
