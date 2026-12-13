@@ -450,9 +450,13 @@ export function UsersPage() {
             <Select
               label="Perfil de acesso"
               options={PROFILE_OPTIONS}
+              disabled={view.user.id === me?.id}
               {...editForm.register("accessProfile")}
               error={editForm.formState.errors.accessProfile?.message}
             />
+            {view.user.id === me?.id && (
+              <p className="mt-1 text-xs text-slate-500">Você não pode alterar o próprio perfil de acesso.</p>
+            )}
           </div>
 
           {serverError && <p role="alert" className="text-sm text-vault-danger">{serverError}</p>}
@@ -656,20 +660,7 @@ export function UsersPage() {
               render: (u) => {
                 const label = userLabel(u);
                 return (
-                  <div className="flex items-center justify-end gap-2">
-                    <select
-                      aria-label={`Perfil de ${u.username || u.email || u.id}`}
-                      value={u.accessProfile ?? (u.isAdmin ? "Admin" : "User")}
-                      disabled={updateUser.isPending}
-                      onChange={(e) =>
-                        updateUser.mutate({ id: u.id, accessProfile: e.target.value as UserAccessProfile })
-                      }
-                      className="rounded-md border border-vault-surface-border bg-vault-bg px-2 py-1 text-xs text-slate-200 focus:border-forge-cyan focus:outline-none focus:ring-1 focus:ring-forge-cyan"
-                    >
-                      <option value="User">Usuário</option>
-                      <option value="Admin">Admin</option>
-                      <option value="Agent">Agente</option>
-                    </select>
+                  <div className="flex items-center justify-end gap-1.5">
                     <button
                       type="button"
                       onClick={() => openEditView(u)}
