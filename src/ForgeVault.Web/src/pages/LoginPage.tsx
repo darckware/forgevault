@@ -314,8 +314,12 @@ export function LoginPage() {
       <div className="relative z-10 grid min-h-dvh lg:grid-cols-[1.15fr_1fr]">
         {/* Left: branding & marketing panel over the decorative SVG background (desktop only) */}
         <div className="hidden flex-col justify-between p-10 xl:p-14 lg:flex">
-          <div>
+          <div className="flex flex-col items-start gap-3.5">
             <BrandLogo size="lg" />
+            <p className="inline-flex items-center gap-2 rounded-full border border-forge-purple/35 bg-forge-purple/10 px-3 py-1 text-xs font-medium tracking-wide text-vault-accent-bright">
+              <span className="h-1.5 w-1.5 rounded-full bg-forge-cyan" />
+              Security Plane do ecossistema Darckware
+            </p>
           </div>
 
           <motion.div
@@ -324,10 +328,6 @@ export function LoginPage() {
             transition={{ duration: 0.6, ease: "easeOut" }}
             className="max-w-xl"
           >
-            <p className="mb-4 inline-flex items-center gap-2 rounded-full border border-forge-purple/35 bg-forge-purple/10 px-3 py-1 text-xs font-medium tracking-wide text-vault-accent-bright">
-              <span className="h-1.5 w-1.5 rounded-full bg-forge-cyan" />
-              Security Plane do ecossistema Darckware
-            </p>
             <h1 className="font-heading text-3xl font-semibold leading-tight tracking-tight text-slate-100 xl:text-4xl">
               O cofre central de credenciais para humanos, agentes e serviços.
             </h1>
