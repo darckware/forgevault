@@ -199,7 +199,7 @@ function SecurityPipelineShowcase() {
   const StageIcon = stage.icon;
 
   return (
-    <div className="mt-7 overflow-hidden rounded-xl border border-vault-surface-border/90 bg-vault-surface-dim/85 p-4 shadow-xl shadow-black/25 backdrop-blur-md">
+    <div className="mt-6 overflow-hidden rounded-xl border border-vault-surface-border/90 bg-vault-surface-dim/85 p-4 shadow-xl shadow-black/25 backdrop-blur-md">
       {/* Header row with stage selector pills */}
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2">
@@ -543,8 +543,8 @@ export function LoginPage() {
 
       <div className="relative z-10 grid min-h-dvh lg:grid-cols-[1.15fr_1fr]">
         {/* Left: branding & marketing panel over the decorative SVG background (desktop only) */}
-        <div className="hidden flex-col justify-between p-10 xl:p-14 lg:flex">
-          <div className="flex flex-col items-start gap-3.5">
+        <div className="hidden flex-col justify-between gap-8 px-10 py-8 xl:px-14 xl:py-10 lg:flex">
+          <div className="flex flex-col items-start gap-3">
             <BrandLogo size="lg" />
             <p className="inline-flex items-center gap-2 rounded-full border border-forge-purple/35 bg-forge-purple/10 px-3 py-1 text-xs font-medium tracking-wide text-vault-accent-bright">
               <span className="h-1.5 w-1.5 rounded-full bg-forge-cyan" />
@@ -562,7 +562,7 @@ export function LoginPage() {
               O cofre central de credenciais para humanos, agentes e serviços.
             </h1>
 
-            <div className="mt-7 flex flex-col gap-4 xl:mt-8 xl:gap-5">
+            <div className="mt-5 flex flex-col gap-3.5 xl:mt-6 xl:gap-4">
               {PILLARS.map((p, i) => (
                 <motion.div
                   key={p.title}
@@ -585,7 +585,7 @@ export function LoginPage() {
             <SecurityPipelineShowcase />
           </motion.div>
 
-          <p className="font-mono text-xs text-slate-500">
+          <p className="pt-2 font-mono text-xs text-slate-500">
             ForgeVault · API v1 · organization → project → environment → secret
           </p>
         </div>
