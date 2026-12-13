@@ -29,6 +29,199 @@ namespace ForgeVault.Api.Mcp;
 [McpServerToolType]
 public sealed class VaultTools
 {
+    [McpServerTool(Name = "organization.list")]
+    [Description("Lists organizations accessible to the caller (scoped by RBAC assignments, active SecretAccessGrants, or owned orgs for Agent login accounts).")]
+    public static async Task<IReadOnlyList<OrganizationResponse>> OrganizationListAsync(
+        ForgeVaultDbContext db,
+        ClaimsPrincipal user,
+        CancellationToken ct)
+    {
+        var identityId = user.GetUserId();
+        if (await SecretAccessAuthorizer.IsAgentUserAsync(db, identityId, ct))
+        {
+            var owned = await db.Organizations
+                .Where(o => o.CreatedBy == identityId)
+                .OrderBy(o => o.Name)
+                .ToListAsync(ct);
+            return owned.Select(ToOrganizationResponse).ToList();
+        }
+
+        var accessibleOrgIds = await GetAccessibleOrganizationIdsAsync(db, identityId, ct);
+        var orgs = await db.Organizations
+            .Where(o => accessibleOrgIds.Contains(o.Id))
+            .OrderBy(o => o.Name)
+            .ToListAsync(ct);
+        return orgs.Select(ToOrganizationResponse).ToList();
+    }
+
+    [McpServerTool(Name = "project.list")]
+    [Description("Lists projects inside an organization accessible to the caller.")]
+    public static async Task<IReadOnlyList<ProjectResponse>> ProjectListAsync(
+        [Description("Organization id")] Guid organizationId,
+        ForgeVaultDbContext db,
+        ClaimsPrincipal user,
+        CancellationToken ct)
+    {
+        var identityId = user.GetUserId();
+        if (await SecretAccessAuthorizer.IsAgentUserAsync(db, identityId, ct))
+        {
+            var ownsOrg = await db.Organizations.AnyAsync(o => o.Id == organizationId && o.CreatedBy == identityId, ct);
+            if (!ownsOrg)
+            {
+                throw new McpException("forbidden");
+            }
+
+            var ownedProjects = await db.Projects
+                .Where(p => p.OrganizationId == organizationId)
+                .OrderBy(p => p.Name)
+                .ToListAsync(ct);
+            return ownedProjects.Select(ToProjectResponse).ToList();
+        }
+
+        var hasOrgRole = await db.RoleAssignments.AnyAsync(
+            r => r.IdentityId == identityId && r.RevokedAt == null &&
+                 r.ScopeType == RoleScopeType.Organization && r.ScopeId == organizationId, ct);
+
+        if (hasOrgRole)
+        {
+            var allProjects = await db.Projects
+                .Where(p => p.OrganizationId == organizationId)
+                .OrderBy(p => p.Name)
+                .ToListAsync(ct);
+            return allProjects.Select(ToProjectResponse).ToList();
+        }
+
+        var accessibleProjectIds = await GetAccessibleProjectIdsAsync(db, identityId, organizationId, ct);
+        if (accessibleProjectIds.Count == 0)
+        {
+            throw new McpException("forbidden");
+        }
+
+        var projects = await db.Projects
+            .Where(p => p.OrganizationId == organizationId && accessibleProjectIds.Contains(p.Id))
+            .OrderBy(p => p.Name)
+            .ToListAsync(ct);
+        if (projects.Count == 0)
+        {
+            throw new McpException("forbidden");
+        }
+
+        return projects.Select(ToProjectResponse).ToList();
+    }
+
+    [McpServerTool(Name = "environment.list")]
+    [Description("Lists environments inside a project accessible to the caller.")]
+    public static async Task<IReadOnlyList<EnvironmentResponse>> EnvironmentListAsync(
+        [Description("Project id")] Guid projectId,
+        ForgeVaultDbContext db,
+        ClaimsPrincipal user,
+        CancellationToken ct)
+    {
+        var project = await db.Projects
+            .Where(p => p.Id == projectId)
+            .Select(p => new { p.Id, p.OrganizationId, OrgCreatedBy = p.Organization!.CreatedBy })
+            .SingleOrDefaultAsync(ct);
+        if (project is null)
+        {
+            throw new McpException("project_not_found");
+        }
+
+        var identityId = user.GetUserId();
+        if (await SecretAccessAuthorizer.IsAgentUserAsync(db, identityId, ct))
+        {
+            if (project.OrgCreatedBy != identityId)
+            {
+                throw new McpException("forbidden");
+            }
+
+            var ownedEnvs = await db.Environments
+                .Where(e => e.ProjectId == projectId)
+                .OrderBy(e => e.Name)
+                .ToListAsync(ct);
+            return ownedEnvs.Select(ToEnvironmentResponse).ToList();
+        }
+
+        var hasBroadRole = await db.RoleAssignments.AnyAsync(
+            r => r.IdentityId == identityId && r.RevokedAt == null &&
+                 ((r.ScopeType == RoleScopeType.Organization && r.ScopeId == project.OrganizationId) ||
+                  (r.ScopeType == RoleScopeType.Project && r.ScopeId == projectId)), ct);
+
+        if (hasBroadRole)
+        {
+            var allEnvs = await db.Environments
+                .Where(e => e.ProjectId == projectId)
+                .OrderBy(e => e.Name)
+                .ToListAsync(ct);
+            return allEnvs.Select(ToEnvironmentResponse).ToList();
+        }
+
+        var envRoleIds = await db.RoleAssignments
+            .Where(r => r.IdentityId == identityId && r.RevokedAt == null && r.ScopeType == RoleScopeType.Environment)
+            .Select(r => r.ScopeId)
+            .ToListAsync(ct);
+        var grantedEnvIds = await db.SecretAccessGrants
+            .Where(g => g.IdentityId == identityId && g.RevokedAt == null)
+            .Join(db.Secrets, g => g.SecretId, s => s.Id, (_, s) => s.EnvironmentId)
+            .Distinct()
+            .ToListAsync(ct);
+        var accessibleEnvIds = envRoleIds.Union(grantedEnvIds).ToHashSet();
+
+        var envs = await db.Environments
+            .Where(e => e.ProjectId == projectId && accessibleEnvIds.Contains(e.Id))
+            .OrderBy(e => e.Name)
+            .ToListAsync(ct);
+        if (envs.Count == 0)
+        {
+            throw new McpException("forbidden");
+        }
+
+        return envs.Select(ToEnvironmentResponse).ToList();
+    }
+
+    [McpServerTool(Name = "secret.list")]
+    [Description("Lists secret metadata accessible to the caller (never returns values — use credential.request to reveal a specific secret). Optionally filtered by environmentId.")]
+    public static async Task<IReadOnlyList<SecretResponse>> SecretListAsync(
+        ForgeVaultDbContext db,
+        IPermissionChecker permissions,
+        ClaimsPrincipal user,
+        CancellationToken ct,
+        [Description("Optional environment id filter")] Guid? environmentId = null)
+    {
+        var identityId = user.GetUserId();
+        var environments = await db.Environments
+            .Where(e => environmentId == null || e.Id == environmentId)
+            .Select(e => new { e.Id, e.ProjectId, OrganizationId = e.Project!.OrganizationId })
+            .ToListAsync(ct);
+
+        var readableEnvironmentIds = new List<Guid>();
+        foreach (var environment in environments)
+        {
+            var scope = new ResourceScope(environment.OrganizationId, environment.ProjectId, environment.Id);
+            if (await permissions.HasPermissionAsync(identityId, Permission.SecretWrite, scope, ct) ||
+                await permissions.HasPermissionAsync(identityId, Permission.SecretReadValue, scope, ct))
+            {
+                readableEnvironmentIds.Add(environment.Id);
+            }
+        }
+
+        var isAgentUser = await SecretAccessAuthorizer.IsAgentUserAsync(db, identityId, ct);
+        var grantedSecretIds = await db.SecretAccessGrants
+            .Where(g => g.IdentityId == identityId && g.RevokedAt == null)
+            .Select(g => g.SecretId)
+            .ToListAsync(ct);
+
+        var query = db.Secrets.Where(s =>
+            (readableEnvironmentIds.Contains(s.EnvironmentId) && (!isAgentUser || s.OwnerId == identityId)) ||
+            grantedSecretIds.Contains(s.Id));
+        if (environmentId is not null)
+        {
+            query = query.Where(s => s.EnvironmentId == environmentId);
+        }
+
+        var secrets = await query.OrderBy(s => s.Name).ToListAsync(ct);
+        return secrets.Select(SecretScopeResolver.ToMetadataResponse).ToList();
+    }
+
     [McpServerTool(Name = "secret.metadata")]
     [Description("Returns metadata for a secret. Never returns the value — use credential.request for that.")]
     public static async Task<object> SecretMetadataAsync(
@@ -1046,6 +1239,120 @@ public sealed class VaultTools
 
         return resolved.Value;
     }
+
+    private static async Task<HashSet<Guid>> GetAccessibleOrganizationIdsAsync(
+        ForgeVaultDbContext db, Guid identityId, CancellationToken ct)
+    {
+        var assignments = await db.RoleAssignments
+            .Where(r => r.IdentityId == identityId && r.RevokedAt == null)
+            .Select(r => new { r.ScopeType, r.ScopeId })
+            .ToListAsync(ct);
+
+        var orgIds = assignments
+            .Where(a => a.ScopeType == RoleScopeType.Organization)
+            .Select(a => a.ScopeId)
+            .ToHashSet();
+
+        var projectScopeIds = assignments
+            .Where(a => a.ScopeType == RoleScopeType.Project)
+            .Select(a => a.ScopeId)
+            .ToList();
+        if (projectScopeIds.Count > 0)
+        {
+            var fromProjects = await db.Projects
+                .Where(p => projectScopeIds.Contains(p.Id))
+                .Select(p => p.OrganizationId)
+                .ToListAsync(ct);
+            orgIds.UnionWith(fromProjects);
+        }
+
+        var envScopeIds = assignments
+            .Where(a => a.ScopeType == RoleScopeType.Environment)
+            .Select(a => a.ScopeId)
+            .ToList();
+        if (envScopeIds.Count > 0)
+        {
+            var fromEnvs = await db.Environments
+                .Where(e => envScopeIds.Contains(e.Id))
+                .Select(e => e.Project!.OrganizationId)
+                .ToListAsync(ct);
+            orgIds.UnionWith(fromEnvs);
+        }
+
+        var fromGrants = await db.SecretAccessGrants
+            .Where(g => g.IdentityId == identityId && g.RevokedAt == null)
+            .Join(db.Secrets, g => g.SecretId, s => s.Id, (_, s) => s.EnvironmentId)
+            .Join(db.Environments, envId => envId, e => e.Id, (_, e) => e.Project!.OrganizationId)
+            .Distinct()
+            .ToListAsync(ct);
+        orgIds.UnionWith(fromGrants);
+
+        return orgIds;
+    }
+
+    private static async Task<HashSet<Guid>> GetAccessibleProjectIdsAsync(
+        ForgeVaultDbContext db, Guid identityId, Guid organizationId, CancellationToken ct)
+    {
+        var assignments = await db.RoleAssignments
+            .Where(r => r.IdentityId == identityId && r.RevokedAt == null)
+            .Select(r => new { r.ScopeType, r.ScopeId })
+            .ToListAsync(ct);
+
+        var projectIds = assignments
+            .Where(a => a.ScopeType == RoleScopeType.Project)
+            .Select(a => a.ScopeId)
+            .ToHashSet();
+
+        var envScopeIds = assignments
+            .Where(a => a.ScopeType == RoleScopeType.Environment)
+            .Select(a => a.ScopeId)
+            .ToList();
+        if (envScopeIds.Count > 0)
+        {
+            var fromEnvs = await db.Environments
+                .Where(e => envScopeIds.Contains(e.Id) && e.Project!.OrganizationId == organizationId)
+                .Select(e => e.ProjectId)
+                .ToListAsync(ct);
+            projectIds.UnionWith(fromEnvs);
+        }
+
+        var fromGrants = await db.SecretAccessGrants
+            .Where(g => g.IdentityId == identityId && g.RevokedAt == null)
+            .Join(db.Secrets, g => g.SecretId, s => s.Id, (_, s) => s.EnvironmentId)
+            .Join(db.Environments, envId => envId, e => e.Id, (_, e) => new { e.ProjectId, e.Project!.OrganizationId })
+            .Where(x => x.OrganizationId == organizationId)
+            .Select(x => x.ProjectId)
+            .Distinct()
+            .ToListAsync(ct);
+        projectIds.UnionWith(fromGrants);
+
+        return projectIds;
+    }
+
+    private static OrganizationResponse ToOrganizationResponse(Organization organization) => new(
+        organization.Id,
+        organization.Name,
+        organization.Slug,
+        organization.Status.ToString(),
+        organization.CreatedAt,
+        organization.UpdatedAt);
+
+    private static ProjectResponse ToProjectResponse(Project project) => new(
+        project.Id,
+        project.OrganizationId,
+        project.Name,
+        project.Slug,
+        project.Description,
+        project.Status.ToString(),
+        project.CreatedAt,
+        project.UpdatedAt);
+
+    private static EnvironmentResponse ToEnvironmentResponse(ForgeVault.Domain.Entities.Environment environment) => new(
+        environment.Id,
+        environment.ProjectId,
+        environment.Name.ToString(),
+        environment.Slug,
+        environment.CreatedAt);
 
     private static string NewRequestId() => Guid.NewGuid().ToString();
 }

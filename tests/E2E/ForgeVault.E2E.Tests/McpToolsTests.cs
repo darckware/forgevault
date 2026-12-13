@@ -33,9 +33,66 @@ public sealed class McpToolsTests(IsolatedWebApplicationFactory factory) : IClas
                 "admin.mcp.revoke_assignment", "admin.project.create", "admin.role.grant", "admin.role.revoke",
                 "admin.secret.create", "admin.secret.grant_access", "admin.secret.impact", "admin.secret.revoke",
                 "admin.secret.revoke_access", "admin.secret.rotate", "admin.secret.set_restriction", "admin.secret.update",
-                "capability.check", "credential.request", "mcp.render_config", "secret.metadata",
+                "capability.check", "credential.request", "environment.list", "mcp.render_config",
+                "organization.list", "project.list", "secret.list", "secret.metadata",
             },
             names.OrderBy(n => n, StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public async Task DiscoveryTools_ScopeServiceAccountToAssignedOrganizationOnly()
+    {
+        var (owner, ownerId) = await CreateAuthenticatedClientAsync();
+        var museEnvId = await CreateOrgProjectEnvironmentAsync(owner, ownerId);
+        var (museOrgId, museProjectId) = await OrganizationAndProjectOfAsync(museEnvId);
+        var otherEnvId = await CreateOrgProjectEnvironmentAsync(owner, ownerId);
+        var (otherOrgId, otherProjectId) = await OrganizationAndProjectOfAsync(otherEnvId);
+
+        var (_, museSecretText) = await CallToolAsync(owner, "admin.secret.create", new { environmentId = museEnvId, name = "MUSE_KEY", type = "ApiKey", value = "muse-val" });
+        var museSecretId = JsonDocument.Parse(museSecretText!).RootElement.GetProperty("id").GetGuid();
+        var (_, otherSecretText) = await CallToolAsync(owner, "admin.secret.create", new { environmentId = otherEnvId, name = "OTHER_KEY", type = "ApiKey", value = "other-val" });
+        var otherSecretId = JsonDocument.Parse(otherSecretText!).RootElement.GetProperty("id").GetGuid();
+
+        var (_, registerText) = await CallToolAsync(owner, "admin.agent.register", new
+        {
+            name = $"muse-{Guid.NewGuid():N}"[..20],
+            scopeType = "Organization",
+            scopeId = museOrgId,
+        });
+        var token = JsonDocument.Parse(registerText!).RootElement.GetProperty("token").GetString();
+
+        var muse = factory.CreateClient();
+        muse.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+
+        // organization.list returns ONLY the assigned organization.
+        var (orgErr, orgText) = await CallToolAsync(muse, "organization.list", new { });
+        Assert.False(orgErr, orgText);
+        var orgIds = JsonDocument.Parse(orgText!).RootElement.EnumerateArray().Select(e => e.GetProperty("id").GetGuid()).ToList();
+        Assert.Contains(museOrgId, orgIds);
+        Assert.DoesNotContain(otherOrgId, orgIds);
+
+        // project.list works for assigned org, forbidden for other org.
+        var (projErr, projText) = await CallToolAsync(muse, "project.list", new { organizationId = museOrgId });
+        Assert.False(projErr, projText);
+        Assert.Contains(museProjectId, JsonDocument.Parse(projText!).RootElement.EnumerateArray().Select(e => e.GetProperty("id").GetGuid()));
+        var (otherProjErr, _) = await CallToolAsync(muse, "project.list", new { organizationId = otherOrgId });
+        Assert.True(otherProjErr);
+
+        // environment.list works for assigned project, forbidden for other project.
+        var (envErr, envText) = await CallToolAsync(muse, "environment.list", new { projectId = museProjectId });
+        Assert.False(envErr, envText);
+        Assert.Contains(museEnvId, JsonDocument.Parse(envText!).RootElement.EnumerateArray().Select(e => e.GetProperty("id").GetGuid()));
+        var (otherEnvErr, _) = await CallToolAsync(muse, "environment.list", new { projectId = otherProjectId });
+        Assert.True(otherEnvErr);
+
+        // secret.list returns ONLY secrets in assigned org and never leaks values.
+        var (secErr, secText) = await CallToolAsync(muse, "secret.list", new { });
+        Assert.False(secErr, secText);
+        var secretIds = JsonDocument.Parse(secText!).RootElement.EnumerateArray().Select(e => e.GetProperty("id").GetGuid()).ToList();
+        Assert.Contains(museSecretId, secretIds);
+        Assert.DoesNotContain(otherSecretId, secretIds);
+        Assert.DoesNotContain("muse-val", secText!, StringComparison.Ordinal);
+        Assert.DoesNotContain("other-val", secText!, StringComparison.Ordinal);
     }
 
     [Fact]
