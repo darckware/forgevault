@@ -38,8 +38,19 @@ public static class EnvironmentEndpoints
             }).RequireAuthorization();
 
         app.MapGet("/api/v1/projects/{projectId:guid}/environments",
-            async (Guid projectId, ForgeVaultDbContext db, CancellationToken ct) =>
+            async (Guid projectId, ForgeVaultDbContext db, ClaimsPrincipal user, CancellationToken ct) =>
             {
+                var identityId = user.GetUserId();
+                if (await SecretAccessAuthorizer.IsAgentUserAsync(db, identityId, ct))
+                {
+                    var ownsOrg = await db.Projects.AnyAsync(
+                        p => p.Id == projectId && p.Organization!.CreatedBy == identityId, ct);
+                    if (!ownsOrg)
+                    {
+                        return Results.Forbid();
+                    }
+                }
+
                 var environments = await db.Environments
                     .Where(e => e.ProjectId == projectId)
                     .OrderBy(e => e.Name)
@@ -50,10 +61,26 @@ public static class EnvironmentEndpoints
 
         var byId = app.MapGroup("/api/v1/environments").RequireAuthorization();
 
-        byId.MapGet("/{id:guid}", async (Guid id, ForgeVaultDbContext db, CancellationToken ct) =>
+        byId.MapGet("/{id:guid}", async (Guid id, ForgeVaultDbContext db, ClaimsPrincipal user, CancellationToken ct) =>
         {
             var environment = await db.Environments.FindAsync([id], ct);
-            return environment is null ? Results.NotFound() : Results.Ok(ToResponse(environment));
+            if (environment is null)
+            {
+                return Results.NotFound();
+            }
+
+            var identityId = user.GetUserId();
+            if (await SecretAccessAuthorizer.IsAgentUserAsync(db, identityId, ct))
+            {
+                var ownsOrg = await db.Projects.AnyAsync(
+                    p => p.Id == environment.ProjectId && p.Organization!.CreatedBy == identityId, ct);
+                if (!ownsOrg)
+                {
+                    return Results.Forbid();
+                }
+            }
+
+            return Results.Ok(ToResponse(environment));
         });
 
         byId.MapPut("/{id:guid}", async (

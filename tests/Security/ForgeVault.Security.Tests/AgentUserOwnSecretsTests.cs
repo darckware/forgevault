@@ -130,6 +130,97 @@ public sealed class AgentUserOwnSecretsTests(LoggingWebApplicationFactory factor
         Assert.Equal(HttpStatusCode.OK, (await target.GetAsync($"/api/v1/secrets/{createdId}/value")).StatusCode);
     }
 
+    [Fact]
+    public async Task AgentUser_CanProvisionOwnOrganizationHierarchy_AndOnlySeesOwnOrganizations()
+    {
+        var (owner, ownerId) = await CreateAuthenticatedClientAsync(UserAccessProfile.Admin);
+        var (agent, agentId) = await CreateAuthenticatedClientAsync(UserAccessProfile.Agent);
+
+        var ownerEnvId = await CreateOrgProjectEnvironmentAsync(owner, ownerId);
+        Guid ownerOrgId;
+        Guid ownerProjectId;
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<ForgeVaultDbContext>();
+            var env = db.Environments.Single(e => e.Id == ownerEnvId);
+            var proj = db.Projects.Single(p => p.Id == env.ProjectId);
+            ownerProjectId = proj.Id;
+            ownerOrgId = proj.OrganizationId;
+        }
+
+        // Agent creates its own Organization -> gets ProjectAdmin on it (no admin/user-manage escalation).
+        var createOrg = await agent.PostAsJsonAsync("/api/v1/organizations", new
+        {
+            name = $"agent-org-{Guid.NewGuid():N}",
+            slug = $"agent-org-{Guid.NewGuid():N}",
+        });
+        Assert.Equal(HttpStatusCode.Created, createOrg.StatusCode);
+        var agentOrg = await createOrg.Content.ReadFromJsonAsync<IdResponse>();
+
+        // Agent only sees organizations it created; never sees owner's organization.
+        var agentOrgs = await agent.GetFromJsonAsync<List<IdResponse>>("/api/v1/organizations");
+        Assert.Contains(agentOrgs!, o => o.Id == agentOrg!.Id);
+        Assert.DoesNotContain(agentOrgs!, o => o.Id == ownerOrgId);
+
+        // Owner/Admin still sees all organizations (including the agent's).
+        var ownerOrgs = await owner.GetFromJsonAsync<List<IdResponse>>("/api/v1/organizations");
+        Assert.Contains(ownerOrgs!, o => o.Id == ownerOrgId);
+        Assert.Contains(ownerOrgs!, o => o.Id == agentOrg!.Id);
+
+        // Direct read/write on owner's org/project/environment is forbidden for Agent.
+        Assert.Equal(HttpStatusCode.Forbidden, (await agent.GetAsync($"/api/v1/organizations/{ownerOrgId}")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await agent.PutAsJsonAsync($"/api/v1/organizations/{ownerOrgId}", new { name = "hijack" })).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await agent.GetAsync($"/api/v1/organizations/{ownerOrgId}/projects")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await agent.GetAsync($"/api/v1/projects/{ownerProjectId}")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await agent.GetAsync($"/api/v1/projects/{ownerProjectId}/environments")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await agent.GetAsync($"/api/v1/environments/{ownerEnvId}")).StatusCode);
+
+        // Agent can edit its own org and provision Project -> Environment -> Secret inside it.
+        var editOwnOrg = await agent.PutAsJsonAsync($"/api/v1/organizations/{agentOrg!.Id}", new
+        {
+            name = $"agent-org-renamed-{Guid.NewGuid():N}",
+            slug = $"agent-org-renamed-{Guid.NewGuid():N}",
+        });
+        Assert.Equal(HttpStatusCode.OK, editOwnOrg.StatusCode);
+
+        var createProj = await agent.PostAsJsonAsync($"/api/v1/organizations/{agentOrg.Id}/projects", new
+        {
+            name = "Agent Project",
+            slug = "agent-project",
+        });
+        Assert.Equal(HttpStatusCode.Created, createProj.StatusCode);
+        var agentProj = await createProj.Content.ReadFromJsonAsync<IdResponse>();
+
+        var createEnv = await agent.PostAsJsonAsync($"/api/v1/projects/{agentProj!.Id}/environments", new
+        {
+            name = "Production",
+            slug = "production",
+        });
+        Assert.Equal(HttpStatusCode.Created, createEnv.StatusCode);
+        var agentEnv = await createEnv.Content.ReadFromJsonAsync<IdResponse>();
+
+        var agentSecretId = await CreateSecretAsync(agent, agentEnv!.Id, "MY_AGENT_CRED", "super-secret");
+        Assert.Equal(HttpStatusCode.OK, (await agent.GetAsync($"/api/v1/secrets/{agentSecretId}/value")).StatusCode);
+
+        // Agent still has NO admin/governance privileges (Users, Audit, RoleAssignments).
+        Assert.Equal(HttpStatusCode.Forbidden, (await agent.GetAsync("/api/v1/users")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await agent.GetAsync("/api/v1/audit")).StatusCode);
+
+        // System Owner/Admin is NOT locked out of managing the Agent user or its org after org creation.
+        var adminPatchAgent = await owner.PatchAsJsonAsync($"/api/v1/users/{agentId}", new { firstName = "Lia" });
+        Assert.Equal(HttpStatusCode.OK, adminPatchAgent.StatusCode);
+
+        // Downgrading Agent -> User revokes ProjectAdmin on its self-created org.
+        var downgrade = await owner.PatchAsJsonAsync($"/api/v1/users/{agentId}", new { accessProfile = "User" });
+        Assert.Equal(HttpStatusCode.OK, downgrade.StatusCode);
+        var postDowngradeCreateProj = await agent.PostAsJsonAsync($"/api/v1/organizations/{agentOrg.Id}/projects", new
+        {
+            name = "Blocked After Downgrade",
+            slug = "blocked-after-downgrade",
+        });
+        Assert.Equal(HttpStatusCode.Forbidden, postDowngradeCreateProj.StatusCode);
+    }
+
     private async Task<Guid> CreateOrgProjectEnvironmentAsync(HttpClient owner, Guid ownerId)
     {
         var orgResponse = await owner.PostAsJsonAsync("/api/v1/organizations", new

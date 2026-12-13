@@ -432,7 +432,7 @@ public static class UserEndpoints
     {
         var assignments = await db.RoleAssignments
             .Where(r => r.IdentityId == targetId && r.RevokedAt == null)
-            .Select(r => new { r.ScopeType, r.ScopeId })
+            .Select(r => new { r.ScopeType, r.ScopeId, r.Role })
             .ToListAsync(ct);
 
         if (assignments.Count == 0)
@@ -440,13 +440,34 @@ public static class UserEndpoints
             return await HasOrganizationUserManageAsync(db, callerId, ct);
         }
 
+        var hasAnyOrgAdmin = await HasOrganizationUserManageAsync(db, callerId, ct);
+        var targetIsAgentUser = await SecretAccessAuthorizer.IsAgentUserAsync(db, targetId, ct);
         foreach (var assignment in assignments)
         {
             var scope = await RoleAssignmentScopeResolver.ResolveAsync(db, assignment.ScopeType, assignment.ScopeId, ct);
-            if (scope is null || !await permissions.HasPermissionAsync(callerId, Permission.UserManage, scope, ct))
+            if (scope is null)
             {
                 return false;
             }
+
+            if (await permissions.HasPermissionAsync(callerId, Permission.UserManage, scope, ct))
+            {
+                continue;
+            }
+
+            // Agent users automatically receive ProjectAdmin on organizations they create;
+            // never let a self-created org lock system Owners/Admins out of managing the Agent,
+            // while strictly preserving cross-org isolation between normal Org Owners/Admins.
+            var isAgentOwnedOrg = targetIsAgentUser &&
+                assignment.ScopeType == RoleScopeType.Organization &&
+                assignment.Role == Role.ProjectAdmin &&
+                await db.Organizations.AnyAsync(o => o.Id == assignment.ScopeId && o.CreatedBy == targetId, ct);
+            if (isAgentOwnedOrg && hasAnyOrgAdmin)
+            {
+                continue;
+            }
+
+            return false;
         }
 
         return true;
@@ -513,6 +534,40 @@ public static class UserEndpoints
                 db.RoleAssignments.Add(nextAssignment);
                 db.AuditLogs.Add(AuditLogFactory.Create(
                     callerId, actorType, "ACCESS_GRANTED", "role_assignment", nextAssignment.Id, traceId));
+            }
+        }
+
+        // When downgrading an Agent user to User, also revoke ProjectAdmin on orgs they
+        // created so they do not retain write roles after losing Agent own-secrets guardrails.
+        if (previousProfile == UserAccessProfile.Agent && newProfile == UserAccessProfile.User)
+        {
+            var ownedOrgIds = await db.Organizations
+                .Where(o => o.CreatedBy == targetUserId)
+                .Select(o => o.Id)
+                .ToListAsync(ct);
+
+            if (ownedOrgIds.Count > 0)
+            {
+                var agentProjectAdmins = await db.RoleAssignments
+                    .Where(r => r.IdentityId == targetUserId &&
+                                r.ScopeType == RoleScopeType.Organization &&
+                                ownedOrgIds.Contains(r.ScopeId) &&
+                                r.Role == Role.ProjectAdmin &&
+                                r.RevokedAt == null)
+                    .ToListAsync(ct);
+
+                if (agentProjectAdmins.Count > 0 && !await HasOrganizationUserManageAsync(db, callerId, ct))
+                {
+                    return false;
+                }
+
+                var downgradeNow = DateTimeOffset.UtcNow;
+                foreach (var pa in agentProjectAdmins)
+                {
+                    pa.RevokedAt = downgradeNow;
+                    db.AuditLogs.Add(AuditLogFactory.Create(
+                        callerId, actorType, "ACCESS_REVOKED", "role_assignment", pa.Id, traceId));
+                }
             }
         }
 

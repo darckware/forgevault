@@ -13,6 +13,7 @@ public sealed class Organization
     public required string Name { get; set; }
     public required string Slug { get; set; }
     public OrganizationStatus Status { get; set; } = OrganizationStatus.Active;
+    public Guid? CreatedBy { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }
 

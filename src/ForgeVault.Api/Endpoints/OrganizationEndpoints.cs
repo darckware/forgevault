@@ -36,6 +36,7 @@ public static class OrganizationEndpoints
                 Name = request.Name,
                 Slug = request.Slug,
                 Status = OrganizationStatus.Active,
+                CreatedBy = creatorId,
                 CreatedAt = now,
                 UpdatedAt = now,
             };
@@ -47,6 +48,9 @@ public static class OrganizationEndpoints
             // Grant Owner on the new organization only when the caller already holds Owner/Admin
             // at Organization scope — prevents unprivileged identities or Project/Environment-scoped
             // admins from creating a throwaway org to acquire org-level Role.Owner.
+            // Agent login users (UserAccessProfile.Agent) instead receive Role.ProjectAdmin on the
+            // organization they created so they can provision Projects, Environments, and their own
+            // Secrets without gaining UserManage, RoleAssignmentWrite, AuditRead, or McpRegistryWrite.
             var hasOrgAdmin = await db.RoleAssignments.AnyAsync(
                 r => r.IdentityId == creatorId
                     && r.RevokedAt == null
@@ -68,22 +72,56 @@ public static class OrganizationEndpoints
                 db.AuditLogs.Add(AuditLogFactory.Create(
                     creatorId, actorType, "ACCESS_GRANTED", "role_assignment", ownerAssignment.Id, http.TraceIdentifier));
             }
+            else if (await SecretAccessAuthorizer.IsAgentUserAsync(db, creatorId, ct))
+            {
+                var agentOrgAssignment = new RoleAssignment
+                {
+                    Id = Guid.NewGuid(),
+                    IdentityId = creatorId,
+                    Role = Role.ProjectAdmin,
+                    ScopeType = RoleScopeType.Organization,
+                    ScopeId = organization.Id,
+                    CreatedAt = now,
+                };
+                db.RoleAssignments.Add(agentOrgAssignment);
+                db.AuditLogs.Add(AuditLogFactory.Create(
+                    creatorId, actorType, "ACCESS_GRANTED", "role_assignment", agentOrgAssignment.Id, http.TraceIdentifier));
+            }
 
             await db.SaveChangesAsync(ct);
 
             return Results.Created($"/api/v1/organizations/{organization.Id}", ToResponse(organization));
         });
 
-        group.MapGet("/", async (ForgeVaultDbContext db, CancellationToken ct) =>
+        group.MapGet("/", async (ForgeVaultDbContext db, ClaimsPrincipal user, CancellationToken ct) =>
         {
-            var organizations = await db.Organizations.OrderBy(o => o.Name).ToListAsync(ct);
+            var identityId = user.GetUserId();
+            var isAgentUser = await SecretAccessAuthorizer.IsAgentUserAsync(db, identityId, ct);
+            var query = db.Organizations.AsQueryable();
+            if (isAgentUser)
+            {
+                query = query.Where(o => o.CreatedBy == identityId);
+            }
+
+            var organizations = await query.OrderBy(o => o.Name).ToListAsync(ct);
             return Results.Ok(organizations.Select(ToResponse));
         });
 
-        group.MapGet("/{id:guid}", async (Guid id, ForgeVaultDbContext db, CancellationToken ct) =>
+        group.MapGet("/{id:guid}", async (Guid id, ForgeVaultDbContext db, ClaimsPrincipal user, CancellationToken ct) =>
         {
             var organization = await db.Organizations.FindAsync([id], ct);
-            return organization is null ? Results.NotFound() : Results.Ok(ToResponse(organization));
+            if (organization is null)
+            {
+                return Results.NotFound();
+            }
+
+            var identityId = user.GetUserId();
+            if (await SecretAccessAuthorizer.IsAgentUserAsync(db, identityId, ct) && organization.CreatedBy != identityId)
+            {
+                return Results.Forbid();
+            }
+
+            return Results.Ok(ToResponse(organization));
         });
 
         group.MapPut("/{id:guid}", async (Guid id, UpdateOrganizationRequest request, ForgeVaultDbContext db, IPermissionChecker permissions, ClaimsPrincipal user, HttpContext http, CancellationToken ct) =>
@@ -94,7 +132,17 @@ public static class OrganizationEndpoints
                 return Results.NotFound();
             }
 
-            if (!await permissions.HasPermissionAsync(user.GetUserId(), Permission.UserManage, new ResourceScope(id, null, null), ct))
+            var actorId = user.GetUserId();
+            var canManageOrg =
+                await permissions.HasPermissionAsync(actorId, Permission.UserManage, new ResourceScope(id, null, null), ct) ||
+                (await SecretAccessAuthorizer.IsAgentUserAsync(db, actorId, ct) && organization.CreatedBy == actorId) ||
+                (organization.CreatedBy is { } createdById &&
+                 await SecretAccessAuthorizer.IsAgentUserAsync(db, createdById, ct) &&
+                 await db.RoleAssignments.AnyAsync(
+                     r => r.IdentityId == actorId && r.RevokedAt == null &&
+                          r.ScopeType == RoleScopeType.Organization &&
+                          (r.Role == Role.Owner || r.Role == Role.Admin), ct));
+            if (!canManageOrg)
             {
                 return Results.Forbid();
             }
@@ -129,7 +177,17 @@ public static class OrganizationEndpoints
                 return Results.NotFound();
             }
 
-            if (!await permissions.HasPermissionAsync(user.GetUserId(), Permission.UserManage, new ResourceScope(id, null, null), ct))
+            var actorId = user.GetUserId();
+            var canDeleteOrg =
+                await permissions.HasPermissionAsync(actorId, Permission.UserManage, new ResourceScope(id, null, null), ct) ||
+                (await SecretAccessAuthorizer.IsAgentUserAsync(db, actorId, ct) && organization.CreatedBy == actorId) ||
+                (organization.CreatedBy is { } createdById &&
+                 await SecretAccessAuthorizer.IsAgentUserAsync(db, createdById, ct) &&
+                 await db.RoleAssignments.AnyAsync(
+                     r => r.IdentityId == actorId && r.RevokedAt == null &&
+                          r.ScopeType == RoleScopeType.Organization &&
+                          (r.Role == Role.Owner || r.Role == Role.Admin), ct));
+            if (!canDeleteOrg)
             {
                 return Results.Forbid();
             }
@@ -141,7 +199,6 @@ public static class OrganizationEndpoints
             }
 
             var now = DateTimeOffset.UtcNow;
-            var actorId = user.GetUserId();
             var actorType = user.GetActorType();
 
             // Revoke all active role assignments scoped to this organization so deleted
