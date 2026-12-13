@@ -6,7 +6,7 @@ import { z } from "zod";
 import { useLocation, useNavigate } from "react-router-dom";
 import { motion } from "framer-motion";
 import ReCAPTCHA from "react-google-recaptcha";
-import { ArrowLeft, Eye, EyeOff, KeyRound, Lock, ScrollText, ShieldCheck, Users } from "lucide-react";
+import { AlertCircle, ArrowLeft, Eye, EyeOff, KeyRound, Lock, ScrollText, ShieldCheck, Users } from "lucide-react";
 import { Input } from "@/components/ui/Input";
 import { Button } from "@/components/ui/Button";
 import { BrandLogo } from "@/components/layout/BrandLogo";
@@ -18,10 +18,35 @@ import { getRememberMe, setRememberMe } from "@/stores/authStore";
 const credentialsSchema = z.object({
   // No .email() format check — the backend accepts a User's Username (M15) here too
   // (AuthService.LoginAsync), so any non-empty identifier is valid at this layer.
-  email: z.string().min(1, "Required"),
-  password: z.string().min(1, "Required"),
+  email: z.string().min(1, "Informe seu email ou usuário"),
+  password: z.string().min(1, "Informe sua senha"),
 });
 type CredentialsValues = z.infer<typeof credentialsSchema>;
+
+const LOGIN_ERROR_MESSAGES: Record<string, string> = {
+  invalid_credentials: "Email/usuário ou senha inválidos. Verifique os dados e tente novamente.",
+  account_disabled: "Esta conta está desativada. Entre em contato com um administrador.",
+  recaptcha_failed: "Não foi possível validar o reCAPTCHA. Marque a caixa novamente e tente de novo.",
+  invalid_mfa_code: "Código de verificação inválido. Confira o código de 6 dígitos e tente novamente.",
+  invalid_mfa_challenge: "Sessão de verificação expirada. Entre novamente.",
+  mfa_required: "Verificação em duas etapas obrigatória para esta conta.",
+};
+
+export function formatLoginError(err: unknown): string {
+  if (err instanceof ApiError) {
+    if (err.status === 429) {
+      return "Muitas tentativas de login. Aguarde alguns instantes antes de tentar novamente.";
+    }
+    const code = typeof err.body?.error === "string" ? err.body.error : undefined;
+    if (code && LOGIN_ERROR_MESSAGES[code]) {
+      return LOGIN_ERROR_MESSAGES[code];
+    }
+    if (err.status >= 500) {
+      return "Serviço temporariamente indisponível. Tente novamente em instantes.";
+    }
+  }
+  return "Não foi possível entrar. Verifique sua conexão e tente novamente.";
+}
 
 const RECAPTCHA_SITE_KEY = import.meta.env.VITE_RECAPTCHA_SITE_KEY;
 const OTP_LENGTH = 6;
@@ -235,8 +260,10 @@ export function LoginPage() {
           setOtp("");
           setServerError(null);
         } else {
-          setServerError(code ?? "Login failed");
+          setServerError(formatLoginError(err));
         }
+      } else {
+        setServerError(formatLoginError(err));
       }
     }
   };
@@ -249,17 +276,12 @@ export function LoginPage() {
       setMfaChallengeToken(null);
       navigate(from, { replace: true });
     } catch (err) {
-      if (err instanceof ApiError) {
-        const code = err.body?.error;
-        if (code === "invalid_mfa_challenge") {
-          setStep("credentials");
-          setMfaChallengeToken(null);
-          setOtp("");
-          setServerError("Sessão de verificação expirada. Entre novamente.");
-        } else {
-          setServerError(code ?? "Login failed");
-        }
+      if (err instanceof ApiError && err.body?.error === "invalid_mfa_challenge") {
+        setStep("credentials");
+        setMfaChallengeToken(null);
+        setOtp("");
       }
+      setServerError(formatLoginError(err));
     }
   };
 
@@ -367,7 +389,7 @@ export function LoginPage() {
                     />
 
                     <Input
-                      label="Password"
+                      label="Senha"
                       type={showPassword ? "text" : "password"}
                       leadingIcon={<KeyRound className="h-4 w-4" />}
                       trailingElement={
@@ -376,7 +398,7 @@ export function LoginPage() {
                           onClick={() => setShowPassword((s) => !s)}
                           className="text-slate-500 hover:text-slate-200"
                           tabIndex={-1}
-                          aria-label={showPassword ? "Hide password" : "Show password"}
+                          aria-label={showPassword ? "Ocultar senha" : "Mostrar senha"}
                         >
                           {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                         </button>
@@ -412,7 +434,15 @@ export function LoginPage() {
                       </div>
                     )}
 
-                    {serverError && <p className="text-xs text-vault-danger">{serverError}</p>}
+                    {serverError && (
+                      <div
+                        role="alert"
+                        className="flex items-start gap-2.5 rounded-lg border border-vault-danger/35 bg-vault-danger/10 px-3.5 py-2.5 text-xs leading-relaxed text-vault-danger"
+                      >
+                        <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                        <span>{serverError}</span>
+                      </div>
+                    )}
 
                     <Button
                       type="submit"
@@ -452,7 +482,15 @@ export function LoginPage() {
                   >
                     <OtpInput value={otp} onChange={setOtp} autoFocus />
 
-                    {serverError && <p className="text-center text-xs text-vault-danger">{serverError}</p>}
+                    {serverError && (
+                      <div
+                        role="alert"
+                        className="flex items-start gap-2.5 rounded-lg border border-vault-danger/35 bg-vault-danger/10 px-3.5 py-2.5 text-xs leading-relaxed text-vault-danger"
+                      >
+                        <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                        <span>{serverError}</span>
+                      </div>
+                    )}
 
                     <Button
                       type="submit"
