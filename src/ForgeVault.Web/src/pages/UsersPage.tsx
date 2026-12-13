@@ -2,7 +2,23 @@ import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
-import { ArrowLeft, Check, Copy, Eye, EyeOff, KeyRound, Pencil, Plus, RefreshCw, Save, UserPlus, X } from "lucide-react";
+import {
+  ArrowLeft,
+  Check,
+  Copy,
+  Eye,
+  EyeOff,
+  KeyRound,
+  Pencil,
+  Plus,
+  RefreshCw,
+  Save,
+  Trash2,
+  UserCheck,
+  UserPlus,
+  UserX,
+  X,
+} from "lucide-react";
 import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { Table } from "@/components/ui/Table";
@@ -674,17 +690,28 @@ export function UsersPage() {
                         >
                           <KeyRound className="h-4 w-4" />
                         </button>
-                        <Button
-                          size="sm"
-                          variant={u.isActive ? "danger" : "secondary"}
-                          isLoading={setActive.isPending}
+                        <button
+                          type="button"
+                          disabled={setActive.isPending}
                           onClick={() => setActive.mutate({ id: u.id, active: !u.isActive })}
+                          className={`rounded-md p-1.5 text-slate-400 transition-colors hover:bg-vault-surface/60 disabled:opacity-50 ${
+                            u.isActive ? "hover:text-amber-400" : "hover:text-emerald-400"
+                          }`}
+                          aria-label={`${u.isActive ? "Desativar" : "Reativar"} ${label}`}
+                          title={u.isActive ? "Desativar usuário" : "Reativar usuário"}
                         >
-                          {u.isActive ? "Deactivate" : "Reactivate"}
-                        </Button>
-                        <Button size="sm" variant="danger" isLoading={deleteUser.isPending} onClick={() => onDelete(u)}>
-                          Delete
-                        </Button>
+                          {u.isActive ? <UserX className="h-4 w-4" /> : <UserCheck className="h-4 w-4" />}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={deleteUser.isPending}
+                          onClick={() => onDelete(u)}
+                          className="rounded-md p-1.5 text-slate-400 transition-colors hover:bg-vault-surface/60 hover:text-vault-danger disabled:opacity-50"
+                          aria-label={`Excluir ${label}`}
+                          title="Excluir usuário"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
                       </>
                     )}
                   </div>
