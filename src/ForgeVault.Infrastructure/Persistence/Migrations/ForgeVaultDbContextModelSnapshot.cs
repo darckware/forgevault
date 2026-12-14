@@ -566,6 +566,94 @@ namespace ForgeVault.Infrastructure.Persistence.Migrations
                     b.ToTable("secret_access_grants", (string)null);
                 });
 
+            modelBuilder.Entity("ForgeVault.Domain.Entities.SecretCaptureLink", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<bool>("AllowRotate")
+                        .HasColumnType("boolean")
+                        .HasColumnName("allow_rotate");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("CreatedByActorType")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("created_by_actor_type");
+
+                    b.Property<Guid>("CreatedByIdentityId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by_identity_id");
+
+                    b.Property<Guid?>("CreatedSecretId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_secret_id");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("description");
+
+                    b.Property<Guid>("EnvironmentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("environment_id");
+
+                    b.Property<DateTimeOffset>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("expires_at");
+
+                    b.Property<string>("Provider")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("provider");
+
+                    b.Property<string>("SecretName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("secret_name");
+
+                    b.Property<string>("SecretType")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("secret_type");
+
+                    b.Property<string>("TokenHash")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("token_hash");
+
+                    b.Property<DateTimeOffset?>("UsedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("used_at");
+
+                    b.HasKey("Id")
+                        .HasName("pk_secret_capture_links");
+
+                    b.HasIndex("CreatedByIdentityId")
+                        .HasDatabaseName("ix_secret_capture_links_created_by_identity_id");
+
+                    b.HasIndex("EnvironmentId")
+                        .HasDatabaseName("ix_secret_capture_links_environment_id");
+
+                    b.HasIndex("ExpiresAt")
+                        .HasDatabaseName("ix_secret_capture_links_expires_at");
+
+                    b.HasIndex("TokenHash")
+                        .IsUnique()
+                        .HasDatabaseName("ix_secret_capture_links_token_hash");
+
+                    b.ToTable("secret_capture_links", (string)null);
+                });
+
             modelBuilder.Entity("ForgeVault.Domain.Entities.SecretVersion", b =>
                 {
                     b.Property<Guid>("Id")
@@ -902,6 +990,18 @@ namespace ForgeVault.Infrastructure.Persistence.Migrations
                         .HasConstraintName("fk_secret_access_grants_secrets_secret_id");
 
                     b.Navigation("Secret");
+                });
+
+            modelBuilder.Entity("ForgeVault.Domain.Entities.SecretCaptureLink", b =>
+                {
+                    b.HasOne("ForgeVault.Domain.Entities.Environment", "Environment")
+                        .WithMany()
+                        .HasForeignKey("EnvironmentId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_secret_capture_links_environments_environment_id");
+
+                    b.Navigation("Environment");
                 });
 
             modelBuilder.Entity("ForgeVault.Domain.Entities.SecretVersion", b =>

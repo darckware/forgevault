@@ -2,6 +2,7 @@ import { Navigate, Route, Routes } from "react-router-dom";
 import { RequireAuth } from "@/components/RequireAuth";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { LoginPage } from "@/pages/LoginPage";
+import { CaptureSecretPage } from "@/pages/CaptureSecretPage";
 import { OverviewPage } from "@/pages/OverviewPage";
 import { OrganizationsPage } from "@/pages/OrganizationsPage";
 import { OrganizationDetailPage } from "@/pages/OrganizationDetailPage";
@@ -15,6 +16,7 @@ import { UsersPage } from "@/pages/UsersPage";
 import { McpServersPage } from "@/pages/McpServersPage";
 import { McpServerDetailPage } from "@/pages/McpServerDetailPage";
 import { McpAssignmentsPage } from "@/pages/McpAssignmentsPage";
+import { McpConfigPage } from "@/pages/McpConfigPage";
 import { AuditPage } from "@/pages/AuditPage";
 import { NotFoundPage } from "@/pages/NotFoundPage";
 
@@ -22,6 +24,7 @@ export function App() {
   return (
     <Routes>
       <Route path="/login" element={<LoginPage />} />
+      <Route path="/capture/:token" element={<CaptureSecretPage />} />
       <Route
         element={
           <RequireAuth>
@@ -43,6 +46,7 @@ export function App() {
         <Route path="/mcp-servers" element={<McpServersPage />} />
         <Route path="/mcp-servers/:id" element={<McpServerDetailPage />} />
         <Route path="/mcp-assignments" element={<McpAssignmentsPage />} />
+        <Route path="/mcp-config" element={<McpConfigPage />} />
         <Route path="/audit" element={<AuditPage />} />
         <Route path="*" element={<NotFoundPage />} />
       </Route>

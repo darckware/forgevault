@@ -232,6 +232,7 @@ app.MapAuditEndpoints();
 app.MapRoleAssignmentEndpoints();
 app.MapMcpRegistryEndpoints();
 app.MapSecretAccessGrantEndpoints();
+app.MapCaptureLinkEndpoints();
 app.MapUserEndpoints();
 
 app.MapMcp("/mcp").RequireAuthorization();

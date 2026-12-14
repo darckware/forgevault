@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { NavLink } from "react-router-dom";
 import {
   Activity,
+  BookOpen,
   Building2,
   KeyRound,
   Link2,
@@ -44,6 +45,7 @@ const NAV_SECTIONS = [
     items: [
       { to: "/mcp-servers", label: "MCP Servers", icon: Plug },
       { to: "/mcp-assignments", label: "MCP Assignments", icon: Link2 },
+      { to: "/mcp-config", label: "MCP Config", icon: BookOpen },
     ],
   },
   {

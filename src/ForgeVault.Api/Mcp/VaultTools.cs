@@ -250,6 +250,68 @@ public sealed class VaultTools
         return SecretScopeResolver.ToMetadataResponse(secret);
     }
 
+    [McpServerTool(Name = "secret.capture_link.create")]
+    [Description("Creates a short-lived, one-time HTTPS capture URL bound to a specific environment and secret name. A browser (human or agent browser) can paste the secret value into the masked password field directly into ForgeVault without the plaintext ever entering the conversation or MCP payload. Requires SecretWrite on the target environment.")]
+    public static async Task<CreateCaptureLinkResult> CreateCaptureLinkAsync(
+        [Description("Target environment id where the secret will be stored")] Guid environmentId,
+        [Description("Secret name (e.g. GROQ_TESTE_API_KEY)")] string name,
+        ForgeVaultDbContext db,
+        IPermissionChecker permissions,
+        IConfiguration configuration,
+        ClaimsPrincipal user,
+        CancellationToken ct,
+        [Description("Secret type: ApiKey (default), Password, AccessToken, LlmToken, GenericSecret, etc.")] string type = "ApiKey",
+        [Description("Optional provider label (e.g. groq, openai)")] string? provider = null,
+        [Description("Optional description")] string? description = null,
+        [Description("Allow rotating an existing secret with the same name (default false)")] bool allowRotate = false,
+        [Description("Expiration in seconds (60 to 900, default 300)")] int ttlSeconds = 300)
+    {
+        if (!Enum.TryParse<SecretType>(type, ignoreCase: true, out var parsedType))
+        {
+            throw new McpException("invalid_secret_type");
+        }
+
+        var (result, errorCode, _) = await CaptureLinkService.CreateAsync(
+            environmentId,
+            name,
+            parsedType,
+            provider,
+            description,
+            allowRotate,
+            ttlSeconds,
+            db,
+            permissions,
+            configuration,
+            user,
+            NewRequestId(),
+            ct);
+
+        if (result is null)
+        {
+            throw new McpException(errorCode ?? "capture_link_create_failed");
+        }
+
+        return result;
+    }
+
+    [McpServerTool(Name = "secret.capture_link.status")]
+    [Description("Checks the status of a one-time capture link (pending, completed, or expired) and returns the resulting secretId once submitted. Never returns the capture token or the secret value.")]
+    public static async Task<CaptureLinkStatusResult> CaptureLinkStatusAsync(
+        [Description("Capture link id returned by secret.capture_link.create")] Guid captureId,
+        ForgeVaultDbContext db,
+        IPermissionChecker permissions,
+        ClaimsPrincipal user,
+        CancellationToken ct)
+    {
+        var (result, errorCode, _) = await CaptureLinkService.GetStatusAsync(captureId, db, permissions, user, ct);
+        if (result is null)
+        {
+            throw new McpException(errorCode ?? "capture_link_not_found");
+        }
+
+        return result;
+    }
+
     [McpServerTool(Name = "credential.request")]
     [Description("Requests a secret's value under RBAC. Only accessMode=REVEAL is implemented — BROKER/SESSION/LEASE/INJECT are Fase 2/3 (docs/ForgeVault.md §89).")]
     public static async Task<CredentialEnvelope> CredentialRequestAsync(

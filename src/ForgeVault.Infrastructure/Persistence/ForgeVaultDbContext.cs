@@ -22,6 +22,7 @@ public sealed class ForgeVaultDbContext(DbContextOptions<ForgeVaultDbContext> op
     public DbSet<McpServerDefinition> McpServerDefinitions => Set<McpServerDefinition>();
     public DbSet<McpServerAssignment> McpServerAssignments => Set<McpServerAssignment>();
     public DbSet<SecretAccessGrant> SecretAccessGrants => Set<SecretAccessGrant>();
+    public DbSet<SecretCaptureLink> SecretCaptureLinks => Set<SecretCaptureLink>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
