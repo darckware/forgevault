@@ -110,6 +110,27 @@ public sealed class SecretsCrudFlowTests(IsolatedWebApplicationFactory factory) 
         Assert.Equal(2, versions!.Count);
         Assert.DoesNotContain(originalValue, await versionsResponse.Content.ReadAsStringAsync(), StringComparison.Ordinal);
         Assert.DoesNotContain(rotatedValue, await versionsResponse.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+
+        // Outsider without permission cannot delete
+        var (outsiderClient, _) = await CreateAuthenticatedClientAsync();
+        var forbiddenDelete = await outsiderClient.DeleteAsync($"/api/v1/secrets/{secret.Id}");
+        Assert.Equal(HttpStatusCode.Forbidden, forbiddenDelete.StatusCode);
+
+        // Owner deletes the secret — returns 204, removes secret/versions, and audits SECRET_DELETE
+        var deleteResponse = await client.DeleteAsync($"/api/v1/secrets/{secret.Id}");
+        Assert.Equal(HttpStatusCode.NoContent, deleteResponse.StatusCode);
+
+        var afterDelete = await client.GetAsync($"/api/v1/secrets/{secret.Id}");
+        Assert.Equal(HttpStatusCode.NotFound, afterDelete.StatusCode);
+
+        using (var auditScope = factory.Services.CreateScope())
+        {
+            var db = auditScope.ServiceProvider.GetRequiredService<ForgeVaultDbContext>();
+            var hasDeleteAudit = await db.AuditLogs.AnyAsync(a =>
+                a.Action == "SECRET_DELETE" && a.ResourceId == secret.Id);
+            Assert.True(hasDeleteAudit);
+            Assert.Equal(0, await db.SecretVersions.CountAsync(v => v.SecretId == secret.Id));
+        }
     }
 
     private async Task<(HttpClient Client, Guid UserId)> CreateAuthenticatedClientAsync()

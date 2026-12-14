@@ -451,6 +451,53 @@ public static class SecretEndpoints
             return Results.Ok(ToRevokeResponse(secret, revokedGrants.Count, revokedAssignments));
         });
 
+        group.MapDelete("/{id:guid}", async (
+            Guid id,
+            ForgeVaultDbContext db,
+            IPermissionChecker permissions,
+            ClaimsPrincipal user,
+            HttpContext http,
+            CancellationToken ct) =>
+        {
+            var resolved = await SecretScopeResolver.ResolveWithScopeAsync(db, id, ct);
+            if (resolved is null)
+            {
+                return Results.NotFound(new ErrorResponse("secret_not_found"));
+            }
+
+            var (secret, scope) = resolved.Value;
+            var actorId = user.GetUserId();
+            if (!await SecretAccessAuthorizer.CanManageSecretAsync(db, permissions, actorId, secret, scope, ct))
+            {
+                return Results.Forbid();
+            }
+
+            var now = DateTimeOffset.UtcNow;
+            var revokedAssignments = await RevokeMcpAssignmentsReferencingSecretAsync(db, id, now, ct);
+
+            db.AuditLogs.Add(AuditLogFactory.Create(
+                actorId,
+                user.GetActorType(),
+                "SECRET_DELETE",
+                "secret",
+                secret.Id,
+                http.TraceIdentifier,
+                AuditMetadata.Build([
+                    ("secretName", secret.Name),
+                    ("previousStatus", secret.Status.ToString()),
+                    ("revokedMcpAssignments", revokedAssignments.ToString()),
+                ])));
+
+            var versions = await db.SecretVersions.Where(v => v.SecretId == id).ToListAsync(ct);
+            var grants = await db.SecretAccessGrants.Where(g => g.SecretId == id).ToListAsync(ct);
+            db.SecretVersions.RemoveRange(versions);
+            db.SecretAccessGrants.RemoveRange(grants);
+            db.Secrets.Remove(secret);
+            await db.SaveChangesAsync(ct);
+
+            return Results.NoContent();
+        });
+
         // docs/modules/07_LIFECYCLE_ROTATION_REVOCATION.md §108/§109 (dependency mapping /
         // impact analysis) — "who would be affected by revoking or rotating this secret",
         // surfaced before the destructive action rather than only recorded in the audit log

@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { apiGet, apiPost, apiPut } from "@/lib/api";
+import { apiDelete, apiGet, apiPost, apiPut } from "@/lib/api";
 import type { CredentialEnvelope, SecretResponse, SecretType, SecretVersionResponse } from "@/types/api";
 
 export function useSecrets(environmentId: string | undefined) {
@@ -80,6 +80,20 @@ export function useRevokeSecret(id: string) {
     onSuccess: (secret) => {
       qc.invalidateQueries({ queryKey: ["secrets", id] });
       qc.invalidateQueries({ queryKey: ["secrets", { environmentId: secret.environmentId }] });
+    },
+  });
+}
+
+export function useDeleteSecret(environmentId?: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => apiDelete<void>(`/api/v1/secrets/${id}`),
+    onSuccess: (_data, id) => {
+      qc.invalidateQueries({ queryKey: ["secrets", id] });
+      qc.invalidateQueries({ queryKey: ["secrets", "all"] });
+      if (environmentId) {
+        qc.invalidateQueries({ queryKey: ["secrets", { environmentId }] });
+      }
     },
   });
 }

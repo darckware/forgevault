@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { Plus } from "lucide-react";
+import { Plus, Trash2 } from "lucide-react";
 import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { Table } from "@/components/ui/Table";
@@ -15,7 +15,7 @@ import { SecretForm, type SecretFormValues } from "@/components/secrets/SecretFo
 import { environmentKindTone } from "@/lib/format";
 import { SECRET_TYPE_LABELS } from "@/lib/secretValue";
 import { useEnvironment } from "@/hooks/useEnvironments";
-import { useCreateSecret, useSecrets } from "@/hooks/useSecrets";
+import { useCreateSecret, useDeleteSecret, useSecrets } from "@/hooks/useSecrets";
 import { ApiError } from "@/lib/api";
 import type { SecretResponse } from "@/types/api";
 
@@ -24,9 +24,23 @@ export function EnvironmentDetailPage() {
   const { data: environment, isLoading: envLoading } = useEnvironment(envId);
   const { data: secrets, isLoading: secretsLoading } = useSecrets(envId);
   const createSecret = useCreateSecret(envId!);
+  const deleteSecret = useDeleteSecret(envId);
   const [modalOpen, setModalOpen] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<SecretResponse | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const navigate = useNavigate();
+
+  const onConfirmDelete = async () => {
+    if (!deleteTarget) return;
+    setDeleteError(null);
+    try {
+      await deleteSecret.mutateAsync(deleteTarget.id);
+      setDeleteTarget(null);
+    } catch (err) {
+      setDeleteError(err instanceof ApiError ? (err.body?.error ?? err.message) : "Erro ao excluir segredo.");
+    }
+  };
 
   const onCreate = async (values: SecretFormValues) => {
     setServerError(null);
@@ -85,12 +99,81 @@ export function EnvironmentDetailPage() {
               { key: "type", header: "Type", render: (s) => SECRET_TYPE_LABELS[s.type] },
               { key: "status", header: "Status", render: (s) => <SecretStatusBadge status={s.status} /> },
               { key: "currentVersion", header: "Version", render: (s) => `#${s.currentVersion}` },
+              {
+                key: "actions",
+                header: "",
+                className: "w-12 text-right",
+                render: (s) => (
+                  <button
+                    type="button"
+                    aria-label={`Excluir ${s.name}`}
+                    title="Excluir segredo"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setDeleteError(null);
+                      setDeleteTarget(s);
+                    }}
+                    className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 transition-colors hover:bg-rose-500/15 hover:text-rose-400"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                ),
+              },
             ]}
           />
         )}
 
         <Modal open={modalOpen} onClose={() => setModalOpen(false)} title="New Secret">
           <SecretForm onSubmit={onCreate} isSubmitting={createSecret.isPending} serverError={serverError ?? undefined} />
+        </Modal>
+
+        <Modal
+          open={deleteTarget !== null}
+          onClose={() => !deleteSecret.isPending && setDeleteTarget(null)}
+          title="Excluir segredo"
+        >
+          {deleteTarget && (
+            <div className="space-y-4">
+              <p className="text-sm text-slate-300">
+                Tem certeza que deseja excluir permanentemente a chave{" "}
+                <code className="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-rose-300">
+                  {deleteTarget.name}
+                </code>
+                ?
+              </p>
+              {deleteTarget.status === "Active" && (
+                <p className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
+                  Atenção: esta chave está <strong>Ativa</strong>. A exclusão é permanente e revogará automaticamente
+                  qualquer MCP Assignment que a utilize.
+                </p>
+              )}
+              {deleteError && (
+                <p className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-200">
+                  {deleteError}
+                </p>
+              )}
+              <div className="flex justify-end gap-2 pt-2">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  disabled={deleteSecret.isPending}
+                  onClick={() => setDeleteTarget(null)}
+                >
+                  Cancelar
+                </Button>
+                <Button
+                  type="button"
+                  variant="danger"
+                  size="sm"
+                  disabled={deleteSecret.isPending}
+                  onClick={onConfirmDelete}
+                >
+                  {deleteSecret.isPending ? "Excluindo..." : "Excluir"}
+                </Button>
+              </div>
+            </div>
+          )}
         </Modal>
       </Card>
     </div>
