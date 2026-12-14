@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { useParams } from "react-router-dom";
-import { AlertCircle, Check, CheckCircle2, Clock, Copy, KeyRound, Lock, ShieldCheck } from "lucide-react";
+import { AlertCircle, Check, CheckCircle2, ClipboardPaste, Clock, Copy, KeyRound, Lock, ShieldCheck } from "lucide-react";
 import { BrandLogo } from "@/components/layout/BrandLogo";
 import { Button } from "@/components/ui/Button";
 
@@ -43,6 +43,54 @@ export function CaptureSecretPage() {
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [completed, setCompleted] = useState<CaptureCompleted | null>(null);
   const [copiedId, setCopiedId] = useState(false);
+  const [pasting, setPasting] = useState(false);
+  const [pasteNotice, setPasteNotice] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
+
+  async function handlePasteFromClipboard() {
+    if (pasting || submitting) return;
+    setPasteNotice(null);
+    setSubmitError(null);
+
+    if (typeof navigator === "undefined" || !navigator.clipboard?.readText) {
+      setPasteNotice({
+        kind: "error",
+        text: "Leitura automática da área de transferência indisponível neste navegador. Use Ctrl+V no campo acima.",
+      });
+      return;
+    }
+
+    setPasting(true);
+    try {
+      const text = await navigator.clipboard.readText();
+      if (!text.trim()) {
+        setPasteNotice({
+          kind: "error",
+          text: "A área de transferência está vazia. Copie a credencial primeiro ou cole manualmente com Ctrl+V.",
+        });
+        return;
+      }
+      setValue(text);
+      setPasteNotice({
+        kind: "ok",
+        text: "Credencial colada no campo mascarado. Clique em Salvar no ForgeVault.",
+      });
+    } catch (err) {
+      const name = err instanceof DOMException ? err.name : "";
+      if (name === "NotAllowedError" || name === "SecurityError") {
+        setPasteNotice({
+          kind: "error",
+          text: "Permissão de leitura da área de transferência negada pelo navegador. Você pode colar manualmente com Ctrl+V no campo acima.",
+        });
+      } else {
+        setPasteNotice({
+          kind: "error",
+          text: "Não foi possível ler a área de transferência. Cole manualmente usando Ctrl+V no campo acima.",
+        });
+      }
+    } finally {
+      setPasting(false);
+    }
+  }
 
   useEffect(() => {
     let active = true;
@@ -243,26 +291,58 @@ export function CaptureSecretPage() {
               <label htmlFor="capture-secret-value" className="block text-sm font-medium text-slate-200">
                 Valor da credencial
               </label>
-              <div className="relative">
-                <Lock className="h-4 w-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <input
-                  id="capture-secret-value"
-                  name="capture_secret_value"
-                  type="password"
-                  value={value}
-                  onChange={(e) => setValue(e.target.value)}
-                  placeholder="Cole a chave aqui (Ctrl+V)"
-                  autoComplete="off"
-                  autoCapitalize="off"
-                  autoCorrect="off"
-                  spellCheck={false}
-                  data-1p-ignore="true"
-                  data-lpignore="true"
-                  required
-                  autoFocus
-                  className="w-full rounded-xl border border-slate-700 bg-slate-950 pl-9 pr-3 py-2.5 text-sm text-white placeholder:text-slate-500 focus:border-sky-500 focus:outline-none focus:ring-2 focus:ring-sky-500/30"
-                />
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-stretch">
+                <div className="relative flex-1">
+                  <Lock className="h-4 w-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    id="capture-secret-value"
+                    name="capture_secret_value"
+                    type="password"
+                    value={value}
+                    onChange={(e) => {
+                      setValue(e.target.value);
+                      if (pasteNotice) setPasteNotice(null);
+                    }}
+                    placeholder="Cole a chave aqui (Ctrl+V)"
+                    autoComplete="off"
+                    autoCapitalize="off"
+                    autoCorrect="off"
+                    spellCheck={false}
+                    data-1p-ignore="true"
+                    data-lpignore="true"
+                    required
+                    autoFocus
+                    className="w-full rounded-xl border border-slate-700 bg-slate-950 pl-9 pr-3 py-2.5 text-sm text-white placeholder:text-slate-500 focus:border-sky-500 focus:outline-none focus:ring-2 focus:ring-sky-500/30"
+                  />
+                </div>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  disabled={pasting || submitting}
+                  onClick={handlePasteFromClipboard}
+                  className="shrink-0 whitespace-nowrap py-2.5"
+                >
+                  <ClipboardPaste className="h-4 w-4 mr-1.5" />
+                  {pasting ? "Colando..." : "Colar da área de transferência"}
+                </Button>
               </div>
+              {pasteNotice && (
+                <div
+                  className={`rounded-xl border p-2.5 flex items-start gap-2 text-xs ${
+                    pasteNotice.kind === "ok"
+                      ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-200"
+                      : "border-amber-500/30 bg-amber-500/10 text-amber-200"
+                  }`}
+                >
+                  {pasteNotice.kind === "ok" ? (
+                    <CheckCircle2 className="h-4 w-4 text-emerald-400 shrink-0 mt-0.5" />
+                  ) : (
+                    <AlertCircle className="h-4 w-4 text-amber-400 shrink-0 mt-0.5" />
+                  )}
+                  <span>{pasteNotice.text}</span>
+                </div>
+              )}
               <p className="text-[11px] text-slate-500">
                 Por segurança, este campo nunca exibe o valor em texto claro (proteção contra captura de tela).
               </p>
