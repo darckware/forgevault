@@ -10,7 +10,9 @@ COPY . .
 # convention as ForgeHub's frontend/Dockerfile, so build/login keep working unchanged until
 # a key pair is provisioned for this domain.
 ARG VITE_RECAPTCHA_SITE_KEY=""
-ENV VITE_RECAPTCHA_SITE_KEY=$VITE_RECAPTCHA_SITE_KEY
+ARG VITE_APP_VERSION=""
+ENV VITE_RECAPTCHA_SITE_KEY=$VITE_RECAPTCHA_SITE_KEY \
+    VITE_APP_VERSION=$VITE_APP_VERSION
 RUN npm run build
 
 # --- serve stage ---

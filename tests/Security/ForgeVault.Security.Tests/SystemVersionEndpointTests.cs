@@ -23,10 +23,14 @@ public sealed class SystemVersionEndpointTests(LoggingWebApplicationFactory fact
         var body = await response.Content.ReadFromJsonAsync<VersionDto>();
         Assert.NotNull(body!.PostgresVersion);
         Assert.NotNull(body.LatestMigrationBundled);
-        Assert.Equal("https://github.com/marcelodarckferreira/forgevault", body.GithubRepoUrl);
+        Assert.Equal("https://github.com/darckware/forgevault", body.GithubRepoUrl);
+        Assert.True(body.MigrationsBundledCount >= 1);
+        Assert.NotEmpty(body.Components);
+        Assert.NotEmpty(body.Changelog);
     }
 
     private sealed record VersionDto(
         string AppVersion, string GitSha, string? GitCommitUrl, string BuildDate,
-        string? PostgresVersion, string? LatestMigrationBundled, string GithubRepoUrl);
+        string? PostgresVersion, string? LatestMigrationBundled, int MigrationsBundledCount,
+        string GithubRepoUrl, string? ReleaseDate, IReadOnlyList<object> Components, IReadOnlyList<object> Changelog);
 }

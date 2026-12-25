@@ -375,8 +375,10 @@ function AboutModal({ onClose }: { onClose: () => void }) {
       {version.isError && <p className="text-sm text-vault-danger">Falha ao carregar a versão do sistema.</p>}
       {version.data && (
         <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 text-sm">
-          <dt className="text-slate-500">Versão</dt>
-          <dd className="font-mono text-slate-200">{version.data.appVersion}</dd>
+          <dt className="text-slate-500">Versão API</dt>
+          <dd className="font-mono text-slate-200">v{version.data.appVersion}</dd>
+          <dt className="text-slate-500">Versão Painel</dt>
+          <dd className="font-mono text-slate-200">v{__APP_VERSION__}</dd>
           <dt className="text-slate-500">Commit</dt>
           <dd className="min-w-0 break-all font-mono text-slate-200">
             {version.data.gitCommitUrl ? (

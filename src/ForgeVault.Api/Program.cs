@@ -269,9 +269,11 @@ app.MapGet("/health/ready", async (ForgeVaultDbContext db) =>
 // ForgeHub's GET /api/v1/system/version (backend/app/api/routes/system_info.py): app
 // version/git sha/build date come from env vars a build script sets (deploy/scripts/build.sh,
 // mirroring ForgeHub's scripts/build.sh), never hardcoded and never guessed when absent.
-app.MapGet("/api/v1/system/version", async (ForgeVaultDbContext db) =>
+app.MapGet("/api/v1/system/version", async (ForgeVaultDbContext db, IHostEnvironment hostEnv) =>
 {
+    var appVersion = ForgeVault.Api.VersionCatalog.ResolveAppVersion();
     var gitSha = System.Environment.GetEnvironmentVariable("FORGEVAULT_GIT_SHA") ?? "unknown";
+    var buildDate = System.Environment.GetEnvironmentVariable("FORGEVAULT_BUILD_DATE") ?? "unknown";
 
     string? postgresVersion;
     try
@@ -283,15 +285,50 @@ app.MapGet("/api/v1/system/version", async (ForgeVaultDbContext db) =>
         postgresVersion = null;
     }
 
+    var bundledMigrations = db.Database.GetMigrations().ToList();
+    var latestMigration = bundledMigrations.LastOrDefault();
+    var changelog = ForgeVault.Api.VersionCatalog.ParseChangelog();
+    var releaseDate = changelog.FirstOrDefault(r => r.Version == appVersion)?.Date ?? changelog.FirstOrDefault()?.Date;
+    var runtimeVersion = System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription;
+    var versionLabel = appVersion == "unknown" ? "unknown" : $"v{appVersion}";
+
+    var components = new[]
+    {
+        new ForgeVault.Api.SystemComponentDto(
+            "vault-api",
+            "ForgeVault API & Crypto Engine",
+            versionLabel,
+            $"{runtimeVersion} · AES-256-GCM · /api/v1 & /mcp",
+            "operational"),
+        new ForgeVault.Api.SystemComponentDto(
+            "vault-web",
+            "Painel Administrativo (Web SPA)",
+            versionLabel,
+            "React · Vite · Nginx",
+            "operational"),
+        new ForgeVault.Api.SystemComponentDto(
+            "postgres-db",
+            "Banco de Dados PostgreSQL",
+            postgresVersion ?? "indisponível",
+            $"{bundledMigrations.Count} migrations EF Core · última: {latestMigration ?? "nenhuma"}",
+            postgresVersion is not null ? "operational" : "degraded"),
+    };
+
     return Results.Ok(new
     {
-        appVersion = System.Environment.GetEnvironmentVariable("FORGEVAULT_VERSION") ?? "unknown",
+        appVersion,
         gitSha,
-        gitCommitUrl = gitSha == "unknown" ? null : $"https://github.com/marcelodarckferreira/forgevault/commit/{gitSha}",
-        buildDate = System.Environment.GetEnvironmentVariable("FORGEVAULT_BUILD_DATE") ?? "unknown",
+        gitCommitUrl = gitSha == "unknown" ? null : $"{ForgeVault.Api.VersionCatalog.GithubRepoUrl}/commit/{gitSha}",
+        buildDate,
         postgresVersion,
-        latestMigrationBundled = db.Database.GetMigrations().LastOrDefault(),
-        githubRepoUrl = "https://github.com/marcelodarckferreira/forgevault",
+        latestMigrationBundled = latestMigration,
+        migrationsBundledCount = bundledMigrations.Count,
+        githubRepoUrl = ForgeVault.Api.VersionCatalog.GithubRepoUrl,
+        releaseDate,
+        environment = hostEnv.EnvironmentName,
+        runtimeVersion,
+        components,
+        changelog,
     });
 }).RequireAuthorization();
 

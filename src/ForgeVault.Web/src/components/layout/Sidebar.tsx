@@ -11,6 +11,7 @@ import {
   Plug,
   ScrollText,
   ShieldCheck,
+  Tag,
   Users,
   X,
 } from "lucide-react";
@@ -50,7 +51,10 @@ const NAV_SECTIONS = [
   },
   {
     label: "Governance",
-    items: [{ to: "/audit", label: "Audit", icon: ScrollText }],
+    items: [
+      { to: "/audit", label: "Audit", icon: ScrollText },
+      { to: "/version", label: "Version", icon: Tag },
+    ],
   },
 ];
 
@@ -160,6 +164,24 @@ export function Sidebar({ mobile = false, onClose }: SidebarProps) {
       </nav>
 
       <UserMenu collapsed={collapsed} />
+      <div className="border-t border-vault-surface-border px-2 py-2">
+        <NavLink
+          to="/version"
+          onClick={mobile ? onClose : undefined}
+          title={`ForgeVault v${__APP_VERSION__} — abrir Controle de Versões`}
+          className={({ isActive }) =>
+            cn(
+              "flex items-center justify-center gap-2 rounded-lg border px-2 py-1.5 font-mono text-[11px] transition-colors",
+              isActive
+                ? "border-vault-accent-bright/60 bg-vault-surface text-vault-accent-bright"
+                : "border-vault-surface-border bg-vault-bg/60 text-slate-400 hover:border-vault-accent-bright/40 hover:text-slate-200",
+            )
+          }
+        >
+          <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400" aria-hidden="true" />
+          <span className="truncate">{collapsed ? `v${__APP_VERSION__}` : `ForgeVault v${__APP_VERSION__}`}</span>
+        </NavLink>
+      </div>
     </aside>
   );
 }

@@ -198,7 +198,26 @@ export interface RoleAssignmentResponse {
   revokedAt: string | null;
 }
 
-// --- System (M16) ---
+// --- System (M16 + Version Control) ---
+export interface SystemComponentResponse {
+  id: string;
+  name: string;
+  version: string;
+  detail: string;
+  status: "operational" | "degraded" | string;
+}
+
+export interface ChangelogSectionResponse {
+  title: string;
+  items: string[];
+}
+
+export interface ChangelogReleaseResponse {
+  version: string;
+  date: string | null;
+  sections: ChangelogSectionResponse[];
+}
+
 export interface SystemVersionResponse {
   appVersion: string;
   gitSha: string;
@@ -206,7 +225,13 @@ export interface SystemVersionResponse {
   buildDate: string;
   postgresVersion: string | null;
   latestMigrationBundled: string | null;
+  migrationsBundledCount?: number;
   githubRepoUrl: string;
+  releaseDate?: string | null;
+  environment?: string;
+  runtimeVersion?: string;
+  components?: SystemComponentResponse[];
+  changelog?: ChangelogReleaseResponse[];
 }
 
 // --- Users (M13 admin, M15 profile fields) ---

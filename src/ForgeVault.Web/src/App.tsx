@@ -18,6 +18,7 @@ import { McpServerDetailPage } from "@/pages/McpServerDetailPage";
 import { McpAssignmentsPage } from "@/pages/McpAssignmentsPage";
 import { McpConfigPage } from "@/pages/McpConfigPage";
 import { AuditPage } from "@/pages/AuditPage";
+import { VersionControlPage } from "@/pages/VersionControlPage";
 import { NotFoundPage } from "@/pages/NotFoundPage";
 
 export function App() {
@@ -48,6 +49,7 @@ export function App() {
         <Route path="/mcp-assignments" element={<McpAssignmentsPage />} />
         <Route path="/mcp-config" element={<McpConfigPage />} />
         <Route path="/audit" element={<AuditPage />} />
+        <Route path="/version" element={<VersionControlPage />} />
         <Route path="*" element={<NotFoundPage />} />
       </Route>
     </Routes>

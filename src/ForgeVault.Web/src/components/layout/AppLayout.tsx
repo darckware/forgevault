@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Outlet, useLocation } from "react-router-dom";
 import { Menu } from "lucide-react";
 import { BrandLogo } from "./BrandLogo";
+import { NewVersionBanner } from "./NewVersionBanner";
 import { Sidebar } from "./Sidebar";
 
 // Identity (email/avatar) and account actions (profile, change password, admin, logout)
@@ -28,6 +29,7 @@ export function AppLayout() {
 
   return (
     <div className="flex min-h-dvh flex-col bg-vault-bg text-slate-200 md:h-dvh md:flex-row md:overflow-hidden">
+      <NewVersionBanner />
       {/* Mobile top bar */}
       <header className="sticky top-0 z-30 flex h-14 shrink-0 items-center justify-between border-b border-vault-surface-border bg-vault-bg-deep px-4 md:hidden">
         <button

@@ -76,6 +76,7 @@ services:
       dockerfile: Dockerfile
       args:
         VITE_RECAPTCHA_SITE_KEY: ${RECAPTCHA_SITE_KEY:-}
+        VITE_APP_VERSION: ${FORGEVAULT_VERSION:-}
     restart: unless-stopped
     depends_on:
       - api
