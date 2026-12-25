@@ -3,6 +3,11 @@
 Todas as alterações notáveis do **ForgeVault** são documentadas neste arquivo.
 O projeto segue **Versionamento Semântico ([SemVer](https://semver.org/lang/pt-BR/))** no formato `MAJOR.MINOR.PATCH`, tendo o arquivo `VERSION` na raiz do repositório como fonte única de verdade.
 
+## [0.2.1] - 2026-12-25
+
+### Segurança
+- Remediação dos 24 alertas do GitHub Dependabot no frontend (vite >=6.4.6, vitest >=4.1.12, react-router-dom >=7.18.4, zod >=4.6.6, @hookform/resolvers >=5.9.2, esbuild >=0.25.0, postcss-selector-parser >=6.1.6 e source-map-js >=1.2.2; npm audit com 0 vulnerabilidades).
+
 ## [0.2.0] - 2026-12-25
 
 ### Adicionado
