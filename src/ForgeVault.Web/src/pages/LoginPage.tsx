@@ -10,6 +10,8 @@ import {
   AlertCircle,
   ArrowLeft,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Database,
   Eye,
   EyeOff,
@@ -462,6 +464,65 @@ export function LoginPage() {
   const recaptchaRef = useRef<ReCAPTCHA>(null);
   const login = useLogin();
 
+  const [ssoEnabled, setSsoEnabled] = useState(false);
+  const [ssoIssuer, setSsoIssuer] = useState<string | null>(null);
+  const [runtimeRecaptchaSiteKey, setRuntimeRecaptchaSiteKey] = useState<string | null>(null);
+  const [showLocalForm, setShowLocalForm] = useState(true);
+  const [ssoPending, setSsoPending] = useState(false);
+
+  const effectiveRecaptchaSiteKey = runtimeRecaptchaSiteKey || RECAPTCHA_SITE_KEY || "";
+
+  useEffect(() => {
+    let active = true;
+    fetch("/api/v1/auth/forgeauth/config", { credentials: "include" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { enabled?: boolean; issuer?: string | null; recaptchaSiteKey?: string | null } | null) => {
+        if (!active || !data) return;
+        if (typeof data.recaptchaSiteKey === "string" && data.recaptchaSiteKey.trim()) {
+          setRuntimeRecaptchaSiteKey(data.recaptchaSiteKey.trim());
+        }
+        if (data.enabled && data.issuer) {
+          setSsoEnabled(true);
+          setSsoIssuer(data.issuer);
+          setShowLocalForm(false);
+        }
+      })
+      .catch(() => {
+        // Falha silenciosa: mantém o acesso local de emergência (R12) visível.
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handleForgeAuthLogin = async () => {
+    if (ssoPending || !ssoIssuer) return;
+    setServerError(null);
+    setSsoPending(true);
+    try {
+      setRememberMe(rememberMe);
+      const res = await fetch("/api/v1/auth/forgeauth/start", {
+        method: "POST",
+        credentials: "include",
+      });
+      const body = (await res.json().catch(() => ({}))) as { authorizeUrl?: string; error?: string };
+      if (!res.ok || !body.authorizeUrl) {
+        throw new Error("Não foi possível iniciar o login com o ForgeAuth. Use o acesso local de emergência (R12).");
+      }
+      const target = new URL(body.authorizeUrl);
+      const expected = new URL(ssoIssuer);
+      const isLoopback = target.hostname === "localhost" || target.hostname === "127.0.0.1" || target.hostname === "[::1]";
+      const allowedScheme = target.protocol === "https:" || (target.protocol === "http:" && isLoopback);
+      if (!allowedScheme || target.username || target.password || target.origin !== expected.origin || target.pathname !== "/oauth/authorize") {
+        throw new Error("URL de autorização do ForgeAuth inválida.");
+      }
+      window.location.assign(target.toString());
+    } catch (err) {
+      setServerError(err instanceof Error ? err.message : "Não foi possível iniciar o login com o ForgeAuth.");
+      setSsoPending(false);
+    }
+  };
+
   const {
     register,
     handleSubmit,
@@ -516,7 +577,7 @@ export function LoginPage() {
   };
 
   const onSubmitCredentials = (values: CredentialsValues) => {
-    if (RECAPTCHA_SITE_KEY && !recaptchaToken) {
+    if (effectiveRecaptchaSiteKey && !recaptchaToken) {
       return;
     }
     void attemptCredentialsLogin(values);
@@ -610,6 +671,49 @@ export function LoginPage() {
                     <p className="mt-1 text-sm text-slate-400">Entre para acessar seu cofre</p>
                   </div>
 
+                  {ssoEnabled && (
+                    <div className="mb-4 flex flex-col gap-3">
+                      <Button
+                        type="button"
+                        isLoading={ssoPending}
+                        onClick={() => void handleForgeAuthLogin()}
+                        className="w-full justify-center gap-2"
+                      >
+                        <ShieldCheck className="h-4 w-4" />
+                        Entrar com ForgeAuth
+                      </Button>
+
+                      {!showLocalForm && serverError && (
+                        <div
+                          role="alert"
+                          className="flex items-start gap-2.5 rounded-lg border border-vault-danger/35 bg-vault-danger/10 px-3.5 py-2.5 text-xs leading-relaxed text-vault-danger"
+                        >
+                          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                          <span>{serverError}</span>
+                        </div>
+                      )}
+
+                      <button
+                        type="button"
+                        onClick={() => setShowLocalForm((v) => !v)}
+                        className="inline-flex items-center justify-center gap-1.5 pt-1 text-xs text-slate-400 hover:text-slate-200 transition-colors"
+                      >
+                        {showLocalForm ? (
+                          <>
+                            <ChevronUp className="h-3.5 w-3.5" />
+                            Ocultar acesso local
+                          </>
+                        ) : (
+                          <>
+                            <ChevronDown className="h-3.5 w-3.5" />
+                            Acesso local de emergência (R12)
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  )}
+
+                  {showLocalForm && (
                   <form onSubmit={handleSubmit(onSubmitCredentials)} className="flex flex-col gap-4">
                     <Input
                       label="Email ou usuário"
@@ -649,14 +753,14 @@ export function LoginPage() {
                       Manter conectado
                     </label>
 
-                    {RECAPTCHA_SITE_KEY && (
+                    {effectiveRecaptchaSiteKey && (
                       <div className="flex justify-center">
                         <div className="h-[74px] w-[300px] overflow-hidden rounded-lg border border-vault-surface-border [color-scheme:light]">
                           <div className="-ml-[1px] -mt-[1px]">
                             <ReCAPTCHA
-                              key={resolvedTheme}
+                              key={`${resolvedTheme}-${effectiveRecaptchaSiteKey}`}
                               ref={recaptchaRef}
-                              sitekey={RECAPTCHA_SITE_KEY}
+                              sitekey={effectiveRecaptchaSiteKey}
                               theme={resolvedTheme}
                               onChange={(token) => setRecaptchaToken(token)}
                               onExpired={() => setRecaptchaToken(null)}
@@ -679,13 +783,14 @@ export function LoginPage() {
                     <Button
                       type="submit"
                       isLoading={login.isPending}
-                      disabled={Boolean(RECAPTCHA_SITE_KEY) && !recaptchaToken}
+                      disabled={Boolean(effectiveRecaptchaSiteKey) && !recaptchaToken}
                       className="mt-2 gap-2"
                     >
                       <ShieldCheck className="h-4 w-4" />
                       Entrar
                     </Button>
                   </form>
+                  )}
                 </>
               ) : (
                 <>

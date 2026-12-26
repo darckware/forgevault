@@ -23,8 +23,14 @@ open_blocking_questions: []
 - **Atores:** usuário humano, agente de IA, serviço, máquina, MCP client (`ForgeVault.md` §74).
 - **Responsabilidade deste módulo:** login, emissão/renovação/revogação de token, MFA, ciclo de vida de tokens de agente/serviço.
 - **Responsabilidades de outros módulos:** autorização/RBAC (`04`), auditoria (`06`).
-- **Dentro do escopo:** `POST /auth/login`, `/auth/refresh`, `/auth/logout`, `/auth/mfa/*`, tabelas `users`, `agents`/`service_accounts` (mínimo necessário para autenticação), `agent_tokens`/`service_tokens`.
-- **Fora do escopo:** OAuth2/OIDC/SSO/LDAP (§14, Fase 4); WebAuthn/Passkeys completos (podem chegar depois de TOTP); MCP client identity completa (Fase 2, módulo `09`).
+- **Dentro do escopo:** `POST /auth/login`, `/auth/refresh`, `/auth/logout`, `/auth/mfa/*`, **SSO OIDC via ForgeAuth** (`GET /auth/forgeauth/config`, `POST /auth/forgeauth/start`, `POST /auth/forgeauth/exchange`), tabelas `users` (com `forgeauth_identity_id`), `agents`/`service_accounts` (mínimo necessário para autenticação), `agent_tokens`/`service_tokens`.
+- **Regras de negócio de login (atualizadas em 2026-12-26):**
+  - **Login principal via ForgeAuth SSO (OIDC Authorization Code + PKCE S256 + RS256 JWKS):** quando `Auth:ForgeAuth:Enabled=true`, o painel apresenta o botão **"Entrar com ForgeAuth"** como entrada principal. O vínculo de conta é explícito por UUID imutável (`users.forgeauth_identity_id`), sem criação automática de contas (sem JIT provisioning) e excluindo contas de agente (`AccessProfile = Agent` / `lia-agente` permanecem fora do SSO humano).
+  - **Sem duplo 2FA no fluxo SSO:** como o 2FA (TOTP) já é obrigatório na autenticação do ForgeAuth (`RN-LG-01`), o login via ForgeAuth emite o JWT do ForgeVault com `mfa_verified=true` sem exigir um segundo código TOTP.
+  - **Acesso local de emergência obrigatório (R12 — break-glass):** o formulário local (`POST /api/v1/auth/login` com e-mail/usuário + senha + reCAPTCHA + TOTP local quando `MfaEnabled=true`) permanece acessível em seção discreta recolhível para garantir recuperação em cold start ou indisponibilidade do ForgeAuth (sem dependência circular).
+  - **Sessão independente:** JWT curto + `RefreshToken` rotacionado com detecção de reuso permanecem gerenciados integralmente pelo próprio ForgeVault.
+  - **Chaves de aplicação lidas do próprio cofre (sem `.env` e sem cache em texto puro):** as chaves de reCAPTCHA do login (`RECAPTCHA_SECRET_KEY` e `RECAPTCHA_SITE_KEY`) são lidas diretamente do próprio cofre criptografado (`forgevault / Production`) via `IEnvelopeEncryptionService` com zeragem de memória (`ZeroMemory`), mantendo fora do cofre apenas os segredos mínimos de bootstrap (R12: `MasterKey`, PostgreSQL e `JWT_SIGNING_KEY`). Segredos em texto puro nunca são cacheados no Redis.
+- **Fora do escopo:** LDAP; WebAuthn/Passkeys completos (podem chegar depois de TOTP); MCP client identity completa (Fase 2, módulo `09`).
 
 ## 3. Casos de uso e processos
 

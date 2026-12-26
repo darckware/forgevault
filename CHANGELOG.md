@@ -3,6 +3,13 @@
 Todas as alterações notáveis do **ForgeVault** são documentadas neste arquivo.
 O projeto segue **Versionamento Semântico ([SemVer](https://semver.org/lang/pt-BR/))** no formato `MAJOR.MINOR.PATCH`, tendo o arquivo `VERSION` na raiz do repositório como fonte única de verdade.
 
+## [0.3.0] - 2026-12-26
+
+### Adicionado
+- Integração SSO OIDC (Authorization Code + PKCE S256 + validação RS256 JWKS) com ForgeAuth (`GET /api/v1/auth/forgeauth/config`, `POST /api/v1/auth/forgeauth/start`, `POST /api/v1/auth/forgeauth/exchange`), vínculo explícito via `users.forgeauth_identity_id`, sem duplo 2FA no SSO (`mfa_verified=true` preservado no refresh) e acesso local de emergência (R12) preservado com `UserAccessProfile.Agent` / `lia-agente` bloqueados no SSO humano.
+- Leitura das chaves de reCAPTCHA (`RECAPTCHA_SECRET_KEY` e `RECAPTCHA_SITE_KEY`) diretamente do próprio cofre criptografado (`darckware / forgevault / Production`) com isolamento estrito por organização (`VaultOrganizationSlug`), zeragem de memória (`ZeroMemory`), rate limiting em `/forgeauth/config` e entrega dinâmica de `recaptchaSiteKey` ao frontend (eliminando dependência de `.env` para reCAPTCHA).
+- Documentação de regras de negócio atualizada em `docs/modules/02_IDENTITY_AND_AUTHENTICATION.md` e diretriz explícita de não cachear segredos em texto puro no Redis.
+
 ## [0.2.1] - 2026-12-25
 
 ### Segurança

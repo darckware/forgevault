@@ -833,6 +833,10 @@ namespace ForgeVault.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(255)")
                         .HasColumnName("first_name");
 
+                    b.Property<Guid?>("ForgeAuthIdentityId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("forgeauth_identity_id");
+
                     b.Property<bool>("IsActive")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("boolean")
@@ -899,6 +903,11 @@ namespace ForgeVault.Infrastructure.Persistence.Migrations
                         .IsUnique()
                         .HasDatabaseName("ix_users_email")
                         .HasFilter("email IS NOT NULL");
+
+                    b.HasIndex("ForgeAuthIdentityId")
+                        .IsUnique()
+                        .HasDatabaseName("uq_users_forgeauth_identity_id")
+                        .HasFilter("forgeauth_identity_id IS NOT NULL");
 
                     b.HasIndex("Username")
                         .IsUnique()

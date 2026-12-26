@@ -14,6 +14,12 @@ public interface IAuthService
     // mfaCode and avoids holding the plaintext password in frontend state during MFA entry.
     Task<AuthOutcome> CompleteMfaLoginAsync(string mfaChallengeToken, string mfaCode, CancellationToken ct);
 
+    // Authenticates an existing active human user strictly via its linked ForgeAuth identity UUID
+    // after the OIDC Authorization Code + PKCE S256 + RS256 ID token flow succeeded.
+    // Because 2FA is mandatory in ForgeAuth (RN-LG-01), issues tokens with mfa_verified=true
+    // without prompting for a second local TOTP (local R12 break-glass login still requires local MFA).
+    Task<AuthOutcome> LoginWithForgeAuthIdentityAsync(Guid forgeAuthIdentityId, CancellationToken ct);
+
     Task<AuthOutcome> RefreshAsync(string refreshToken, CancellationToken ct);
 
     // Revokes the presented refresh token server-side (idempotent).

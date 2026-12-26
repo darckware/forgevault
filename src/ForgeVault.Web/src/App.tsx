@@ -2,6 +2,7 @@ import { Navigate, Route, Routes } from "react-router-dom";
 import { RequireAuth } from "@/components/RequireAuth";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { LoginPage } from "@/pages/LoginPage";
+import { ForgeAuthCallbackPage } from "@/pages/ForgeAuthCallbackPage";
 import { CaptureSecretPage } from "@/pages/CaptureSecretPage";
 import { OverviewPage } from "@/pages/OverviewPage";
 import { OrganizationsPage } from "@/pages/OrganizationsPage";
@@ -25,6 +26,7 @@ export function App() {
   return (
     <Routes>
       <Route path="/login" element={<LoginPage />} />
+      <Route path="/auth/forgeauth/callback" element={<ForgeAuthCallbackPage />} />
       <Route path="/capture/:token" element={<CaptureSecretPage />} />
       <Route
         element={

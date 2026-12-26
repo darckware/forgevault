@@ -15,6 +15,12 @@ public sealed class UserConfiguration : IEntityTypeConfiguration<User>
         builder.Property(u => u.Email).HasMaxLength(320);
         builder.HasIndex(u => u.Email).IsUnique().HasFilter("email IS NOT NULL");
 
+        builder.Property(u => u.ForgeAuthIdentityId).HasColumnName("forgeauth_identity_id");
+        builder.HasIndex(u => u.ForgeAuthIdentityId)
+            .IsUnique()
+            .HasDatabaseName("uq_users_forgeauth_identity_id")
+            .HasFilter("forgeauth_identity_id IS NOT NULL");
+
         builder.Property(u => u.PasswordHash).IsRequired().HasMaxLength(512);
         builder.Property(u => u.MfaEnabled).IsRequired().HasDefaultValue(false);
         builder.Property(u => u.IsActive).IsRequired().HasDefaultValue(true);

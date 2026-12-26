@@ -133,6 +133,35 @@ public sealed class AuthService(
         return await IssueTokensAsync(user, familyId: Guid.NewGuid(), mfaVerified: true, ct);
     }
 
+    public async Task<AuthOutcome> LoginWithForgeAuthIdentityAsync(Guid forgeAuthIdentityId, CancellationToken ct)
+    {
+        var user = await db.Users.SingleOrDefaultAsync(
+            u => u.ForgeAuthIdentityId == forgeAuthIdentityId, ct);
+
+        if (user is null)
+        {
+            logger.LogInformation("ForgeAuth SSO login rejected: identity is not linked to any ForgeVault user.");
+            return new AuthFailure("sso_unlinked");
+        }
+
+        if (!user.IsActive)
+        {
+            logger.LogInformation("ForgeAuth SSO login rejected: linked account is deactivated.");
+            return new AuthFailure("account_disabled");
+        }
+
+        if (user.AccessProfile == UserAccessProfile.Agent ||
+            string.Equals(user.Username?.Trim(), "lia-agente", StringComparison.OrdinalIgnoreCase))
+        {
+            logger.LogWarning("ForgeAuth SSO login rejected: agent accounts are excluded from human SSO.");
+            return new AuthFailure("sso_agent_forbidden");
+        }
+
+        // 2FA is mandatory in ForgeAuth (RN-LG-01), so SSO login satisfies MFA verification
+        // without asking for a second local TOTP prompt (local R12 break-glass still enforces local MFA).
+        return await IssueTokensAsync(user, familyId: Guid.NewGuid(), mfaVerified: true, ct);
+    }
+
     public async Task<AuthOutcome> RefreshAsync(string refreshToken, CancellationToken ct)
     {
         var tokenHash = HashToken(refreshToken);

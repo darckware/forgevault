@@ -1,6 +1,8 @@
 using System.Security.Claims;
+using System.Text.Json;
 using ForgeVault.Api;
 using ForgeVault.Application.Auth;
+using ForgeVault.Infrastructure.Auth;
 using ForgeVault.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
@@ -147,6 +149,208 @@ public static class AuthEndpoints
                 ? Results.Ok(new MfaVerifyResponse(false))
                 : Results.Json(new ErrorResponse("invalid_credentials"), statusCode: StatusCodes.Status401Unauthorized);
         }).RequireAuthorization().RequireRateLimiting("auth");
+
+        // ForgeAuth OIDC SSO (Authorization Code + PKCE S256 + RS256 JWKS) + runtime reCAPTCHA site key
+        // resolved from ForgeVault's own encrypted store (only exposed when secret key is also active).
+        // Local R12 break-glass login (/login) stays intact as fallback if ForgeAuth is unreachable.
+        group.MapGet("/forgeauth/config", async (HttpContext http, IForgeAuthOidcService oidc, IRecaptchaConfigProvider recaptchaConfig, CancellationToken ct) =>
+        {
+            http.Response.Headers.CacheControl = "no-store";
+            string? recaptchaSiteKey = null;
+            try
+            {
+                var rc = await recaptchaConfig.ResolveAsync(ct);
+                if (!string.IsNullOrWhiteSpace(rc.SecretKey) && !string.IsNullOrWhiteSpace(rc.SiteKey))
+                {
+                    recaptchaSiteKey = rc.SiteKey;
+                }
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                // Keep /config resilient so login UI can still render SSO / emergency fallback.
+                recaptchaSiteKey = null;
+            }
+
+            return Results.Ok(new ForgeAuthConfigResponse(oidc.IsEnabled, oidc.ConfiguredIssuer, recaptchaSiteKey));
+        }).RequireRateLimiting("auth");
+
+        group.MapPost("/forgeauth/start", (HttpContext http, IForgeAuthOidcService oidc, IHostEnvironment env) =>
+        {
+            http.Response.Headers.CacheControl = "no-store";
+            var originError = ValidateOidcSameOrigin(http, oidc, env);
+            if (originError is not null)
+            {
+                return originError;
+            }
+
+            if (!oidc.IsEnabled)
+            {
+                return Results.Json(new ErrorResponse("sso_disabled"), statusCode: StatusCodes.Status503ServiceUnavailable);
+            }
+
+            try
+            {
+                var start = oidc.CreateAuthorizeTransaction();
+                http.Response.Cookies.Append(ForgeAuthOidcService.TxCookieName, start.TransactionCookieValue, new CookieOptions
+                {
+                    HttpOnly = true,
+                    Secure = IsSecureOidcRequest(http, env),
+                    SameSite = SameSiteMode.Lax,
+                    MaxAge = TimeSpan.FromSeconds(ForgeAuthOidcService.TxTtlSeconds),
+                    Path = "/api/v1/auth/forgeauth",
+                    IsEssential = true,
+                });
+                return Results.Ok(new ForgeAuthStartResponse(start.AuthorizeUrl));
+            }
+            catch (ForgeAuthOidcException ex)
+            {
+                return Results.Json(new ErrorResponse(ex.Code), statusCode: ex.StatusCode);
+            }
+        }).RequireRateLimiting("auth");
+
+        group.MapPost("/forgeauth/exchange", async (HttpContext http, IForgeAuthOidcService oidc, IAuthService authService, IHostEnvironment env, CancellationToken ct) =>
+        {
+            // Always clear the single-use transaction cookie (Expires=Epoch + Max-Age=0) and
+            // forbid caching on every success/error path, keeping all error handling inside this
+            // handler so ExceptionHandlerMiddleware never strips Set-Cookie / Cache-Control.
+            http.Response.Headers.CacheControl = "no-store";
+            var txCookie = http.Request.Cookies.TryGetValue(ForgeAuthOidcService.TxCookieName, out var rawCookie) ? rawCookie : null;
+            http.Response.Cookies.Append(ForgeAuthOidcService.TxCookieName, string.Empty, new CookieOptions
+            {
+                HttpOnly = true,
+                Secure = IsSecureOidcRequest(http, env),
+                SameSite = SameSiteMode.Lax,
+                Path = "/api/v1/auth/forgeauth",
+                Expires = DateTimeOffset.UnixEpoch,
+                MaxAge = TimeSpan.Zero,
+                IsEssential = true,
+            });
+
+            var originError = ValidateOidcSameOrigin(http, oidc, env);
+            if (originError is not null)
+            {
+                return originError;
+            }
+
+            if (!oidc.IsEnabled)
+            {
+                return Results.Json(new ErrorResponse("sso_disabled"), statusCode: StatusCodes.Status503ServiceUnavailable);
+            }
+
+            string? code;
+            string? state;
+            try
+            {
+                using var doc = await JsonDocument.ParseAsync(http.Request.Body, cancellationToken: ct);
+                if (doc.RootElement.ValueKind != JsonValueKind.Object)
+                {
+                    return Results.Json(new ErrorResponse("invalid_request"), statusCode: StatusCodes.Status400BadRequest);
+                }
+
+                code = doc.RootElement.TryGetProperty("code", out var cEl) && cEl.ValueKind == JsonValueKind.String ? cEl.GetString()?.Trim() : null;
+                state = doc.RootElement.TryGetProperty("state", out var sEl) && sEl.ValueKind == JsonValueKind.String ? sEl.GetString()?.Trim() : null;
+            }
+            catch (Exception ex) when (ex is JsonException or IOException or InvalidOperationException)
+            {
+                return Results.Json(new ErrorResponse("invalid_request"), statusCode: StatusCodes.Status400BadRequest);
+            }
+
+            if (string.IsNullOrWhiteSpace(code) || code.Length is < 16 or > 256 ||
+                string.IsNullOrWhiteSpace(state) || state.Length is < 8 or > 512)
+            {
+                return Results.Json(new ErrorResponse("invalid_request"), statusCode: StatusCodes.Status400BadRequest);
+            }
+
+            VerifiedForgeAuthIdentity verified;
+            try
+            {
+                verified = await oidc.ExchangeCodeAndVerifyAsync(code, state, txCookie, ct);
+            }
+            catch (ForgeAuthOidcException ex)
+            {
+                return Results.Json(new ErrorResponse(ex.Code), statusCode: ex.StatusCode);
+            }
+
+            AuthOutcome outcome;
+            try
+            {
+                outcome = await authService.LoginWithForgeAuthIdentityAsync(verified.IdentityId, ct);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception)
+            {
+                return Results.Json(new ErrorResponse("auth_store_unavailable"), statusCode: StatusCodes.Status503ServiceUnavailable);
+            }
+
+            return outcome switch
+            {
+                AuthSuccess success => Results.Ok(new LoginResponse(success.AccessToken, success.RefreshToken, success.ExpiresAt)),
+                AuthFailure failure when failure.Reason is "sso_unlinked" or "sso_agent_forbidden" or "account_disabled" =>
+                    Results.Json(new ErrorResponse(failure.Reason), statusCode: StatusCodes.Status403Forbidden),
+                AuthFailure failure => Results.Json(new ErrorResponse(failure.Reason), statusCode: StatusCodes.Status401Unauthorized),
+                _ => Results.Problem(),
+            };
+        }).RequireRateLimiting("auth");
+    }
+
+    private static bool IsSecureOidcRequest(HttpContext http, IHostEnvironment env)
+    {
+        var proto = http.Request.Headers["X-Forwarded-Proto"].FirstOrDefault()?.Split(',')[0].Trim();
+        if (string.Equals(proto, "https", StringComparison.OrdinalIgnoreCase) || http.Request.IsHttps)
+        {
+            return true;
+        }
+
+        return !env.IsDevelopment() && !env.IsEnvironment("Testing");
+    }
+
+    private static IResult? ValidateOidcSameOrigin(HttpContext http, IForgeAuthOidcService oidc, IHostEnvironment env)
+    {
+        var secFetchSite = http.Request.Headers["Sec-Fetch-Site"].FirstOrDefault()?.Trim();
+        if (!string.IsNullOrEmpty(secFetchSite) && !string.Equals(secFetchSite, "same-origin", StringComparison.OrdinalIgnoreCase))
+        {
+            return Results.Json(new ErrorResponse("csrf_origin_invalid"), statusCode: StatusCodes.Status403Forbidden);
+        }
+
+        var rawOrigin = http.Request.Headers.Origin.FirstOrDefault()?.Trim();
+        if (string.IsNullOrEmpty(rawOrigin))
+        {
+            var referer = http.Request.Headers.Referer.FirstOrDefault()?.Trim();
+            if (!string.IsNullOrEmpty(referer) && Uri.TryCreate(referer, UriKind.Absolute, out var refUri))
+            {
+                rawOrigin = $"{refUri.Scheme}://{refUri.Authority}";
+            }
+        }
+
+        var isDevOrTest = env.IsDevelopment() || env.IsEnvironment("Testing");
+        if (string.IsNullOrEmpty(rawOrigin))
+        {
+            return isDevOrTest
+                ? null
+                : Results.Json(new ErrorResponse("csrf_origin_missing"), statusCode: StatusCodes.Status403Forbidden);
+        }
+
+        var allowed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        try
+        {
+            allowed.Add(oidc.ExpectedAppOrigin);
+        }
+        catch (ForgeAuthOidcException)
+        {
+            return Results.Json(new ErrorResponse("oidc_misconfigured"), statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
+
+        if (isDevOrTest && http.Request.Host.HasValue)
+        {
+            allowed.Add($"{http.Request.Scheme}://{http.Request.Host.Value}");
+        }
+
+        return allowed.Contains(rawOrigin)
+            ? null
+            : Results.Json(new ErrorResponse("csrf_origin_invalid"), statusCode: StatusCodes.Status403Forbidden);
     }
 
     // Named records (rather than anonymous objects) so the response shape is explicit and
@@ -201,3 +405,7 @@ public sealed record MfaEnrollResponse(string Base32Secret, string OtpAuthUri);
 public sealed record MfaVerifyResponse(bool Enabled);
 
 public sealed record ChangePasswordResponse(bool Changed);
+
+public sealed record ForgeAuthConfigResponse(bool Enabled, string? Issuer, string? RecaptchaSiteKey = null);
+
+public sealed record ForgeAuthStartResponse(string AuthorizeUrl);

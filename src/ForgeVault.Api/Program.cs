@@ -54,10 +54,33 @@ builder.Services.AddScoped<IPasswordHasher, Pbkdf2PasswordHasher>();
 builder.Services.AddScoped<ITotpService, TotpService>();
 builder.Services.AddScoped<IAuthService, AuthService>();
 
-// Login-screen reCAPTCHA (same pattern as ForgeHub/Darckware): fail-open until
-// Recaptcha:SecretKey is actually provisioned for this domain.
+// Login-screen reCAPTCHA: resolves keys from ForgeVault's own encrypted vault
+// (project=forgevault / env=Production), with Recaptcha:* config as bootstrap fallback.
 builder.Services.Configure<RecaptchaOptions>(builder.Configuration.GetSection("Recaptcha"));
+builder.Services.AddScoped<IRecaptchaConfigProvider, VaultRecaptchaConfigProvider>();
 builder.Services.AddHttpClient<IRecaptchaVerifier, RecaptchaVerifier>();
+
+builder.Services.Configure<ForgeAuthOidcOptions>(builder.Configuration.GetSection(ForgeAuthOidcOptions.SectionName));
+builder.Services.AddHttpClient(ForgeAuthOidcService.HttpClientName, client =>
+    {
+        client.Timeout = TimeSpan.FromSeconds(10);
+    })
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler
+    {
+        AllowAutoRedirect = false,
+    });
+builder.Services.AddSingleton<IForgeAuthOidcService>(sp =>
+{
+    var httpFactory = sp.GetRequiredService<IHttpClientFactory>();
+    var env = sp.GetRequiredService<IHostEnvironment>();
+    var allowLoopbackHttp = env.IsDevelopment() || env.IsEnvironment("Testing");
+    return new ForgeAuthOidcService(
+        sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<ForgeAuthOidcOptions>>(),
+        sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<JwtOptions>>(),
+        () => httpFactory.CreateClient(ForgeAuthOidcService.HttpClientName),
+        allowLoopbackHttp,
+        sp.GetRequiredService<ILogger<ForgeAuthOidcService>>());
+});
 
 // M5 (docs/architecture/IMPLEMENTATION_READINESS.md): RBAC over Project/Environment/Secret
 // writes and the Secret reveal endpoint.

@@ -13,6 +13,10 @@ public sealed class User
     public Guid Id { get; set; }
     public string? Email { get; set; }
 
+    // Explicit 1:1 link to the canonical ForgeAuth identity UUID (OIDC SSO).
+    // Never auto-provisioned; Agent accounts (e.g. lia-agente) remain excluded from human SSO.
+    public Guid? ForgeAuthIdentityId { get; set; }
+
     // Never the raw password — see ForgeVault.Infrastructure.Auth.Pbkdf2PasswordHasher.
     public required string PasswordHash { get; set; }
 
